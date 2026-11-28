@@ -9,6 +9,7 @@
   const enrichment = typeof module === 'object' && module.exports ? require('./brand-enrichment-contract') : root.BrandEnrichmentContract;
   const clone = value => JSON.parse(JSON.stringify(value));
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const REVISION_CONFLICT = 'This Brand changed elsewhere. Your inputs are retained. Reload latest before retrying.';
   const SECTIONS = ['Overview', 'Brand DNA', 'Audience', 'Voice & Messaging', 'Offers & Proof', 'Brand Assets', 'Brand Avatar', 'Brand Learnings', 'Team and permissions', 'Campaign Sync', 'Review'];
   const BUILDER = [
     ['discover', 'Discover', 'Start with your website or a short description.', 0],
@@ -32,6 +33,39 @@
     dosAndDonts: 'Give examples of what to do and what to avoid.',
     brandVoiceExamples: 'Show what sounds like your brand in practice.',
     brandAssets: 'Keep your colors, typography and visual references together.'
+  };
+  // Chapter milestones use a small set of starter fields. Users can skip every field.
+  const JOURNEY_STARTERS = {
+    brand_foundation: ['brandCore', 'valueProposition'],
+    audience_offers: ['personas'],
+    voice_messaging: ['toneOfVoice', 'messagingPillars'],
+    brand_identity: []
+  };
+  const FIELD_COACHING = {
+    brandCore: ['A brand description gives people a quick way to understand your work. Include what you offer, who it helps and the problem it addresses.', 'Could someone new to your brand tell what you offer after reading the first sentence?'],
+    valueProposition: ['A value proposition explains why someone would choose your offer. Name the audience, the outcome they want and how your offer helps them reach it.', 'What specific outcome could a customer describe in their own words?'],
+    mission: ['A mission explains what you do today and why it matters. Include who benefits and the contribution your team makes through its work.', 'Which decision would your mission help your team make this week?'],
+    vision: ['A vision describes the future your brand wants to help create. Show what would change for people if your work succeeds over time.', 'What would people be able to do in that future that they struggle to do today?'],
+    values: ['Values are principles that guide decisions. Give each principle a practical meaning so your team knows how to act on it.', 'When would one of these values lead you to turn down an opportunity?'],
+    personas: ['A persona summarizes the needs of a group you serve. Capture their situation, what they need to achieve and what shapes their decisions.', 'Which of these needs have you heard directly from customers?'],
+    toneOfVoice: ['Tone of voice guides how your brand comes across. Include a few specific traits and how they show up in everyday writing.', 'How would these traits change the way you respond to a frustrated customer?'],
+    messagingPillars: ['Key messages are the ideas you want people to remember across channels. Give each message a distinct point and a reason to believe it.', 'What evidence or example could you use to support each message?'],
+    contentGuidelines: ['Content guidelines help writers make consistent choices. Include practical direction on topics, formats or how to handle claims.', 'Could a new writer use this guidance to decide whether a draft is ready?'],
+    keywords: ['Keywords give your team a shared vocabulary. Include the terms your audience uses for its problems and the outcomes it wants.', 'Which terms would customers type when looking for this kind of help?'],
+    dosAndDonts: ['Communication guidelines turn preferences into usable rules. Pair a specific writing choice with the wording or behavior to use instead.', 'Which rule would resolve a choice your team often has to make?'],
+    brandVoiceExamples: ['Voice examples show how your guidelines read in practice. Compare two ways of handling a familiar moment such as a welcome email.', 'What makes the preferred example sound like your brand?'],
+    brandAssets: ['Visual assets help people recognize your brand across materials. Record color values, typeface names and references your team can use.', 'Could a collaborator use these references to design a new page consistently?']
+  };
+  const JOURNEY_STATES = {
+    confirmed: ['✓', 'User-confirmed'], saved: ['●', 'Saved · confirmation unknown'],
+    draft: ['◇', 'Draft to review'], attention: ['!', 'Needs attention'],
+    empty: ['○', 'Empty'], optional: ['–', 'Empty and optional'],
+    unavailable: ['–', 'Use the Full Brand Profile'],
+    complete: ['✓', 'Complete'], started: ['◐', 'In progress'],
+    explore: ['○', 'Ready to explore'], optionalChapter: ['–', 'Optional chapter'], optionalSaved: ['●', 'Saved'],
+    research: ['✓', 'Website excerpts processed'], researchFailed: ['!', 'Research needs attention'],
+    researchPending: ['◇', 'Discovery draft prepared'], researchSaved: ['✓', 'Website evidence saved'], reviewClear: ['✓', 'No open reviews'],
+    reviewOpen: ['○', 'Ready when you are']
   };
   const FIELDS = Object.freeze({
     brandAssets: ['Brand Basics', 'Brand assets', 'assets'],
@@ -157,6 +191,7 @@
       brand: options.brand, name: options.brand.name, core: clone(options.brand.brand_core),
       website: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '',
       builder: initialStep?.[0] || (options.initialSection ? null : 'discover'), editField: null,
+      discoveryDraft: options.pendingData?.discoveryDraft === true, revisionConflict: false,
       research: clone(options.pendingData?.research || null), researchEntry: { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
       enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
@@ -197,7 +232,10 @@
     }
     function changed() { if (current()) { try { notify(); } catch { state.message = state.dirty ? 'The view could not be updated. Your inputs are retained.' : 'Brand Profile saved. Refresh the view if the update is not visible everywhere yet.'; } } }
     function errorText(response, fallback, payload) {
-      if (response.status === 409) return 'This Brand changed elsewhere. Your inputs are retained. Reload latest before retrying.';
+      if (response.status === 409) {
+        state.revisionConflict = true;
+        return REVISION_CONFLICT;
+      }
       if (response.status === 401) { state.readOnly = true; return 'Your session expired. Sign in again. Your inputs are retained.'; }
       if (response.status === 403) { state.readOnly = true; return 'You do not have permission to change this Brand. Your inputs are retained.'; }
       if (response.status === 404) { state.readOnly = true; return 'This Brand or workspace is no longer available. Your inputs are retained.'; }
@@ -411,6 +449,7 @@
           if (!sectionRequest) {
             state.analysis = 'Research unsuccessful';
             state.research = result?.payload?.research || null;
+            state.discoveryDraft = false;
           }
           state.message = result ? errorText(result.response, failed, result.payload) : failed;
           return false;
@@ -454,6 +493,7 @@
           }
           state.enrichment = { ...draft, research: state.research, fields: { ...previous?.fields, ...draft.fields }, fieldInputs };
           if (discovery) {
+            state.discoveryDraft = Object.values(draft.fields || {}).some(enrichment.isSuggestion);
             const next = BUILDER.find(([id]) => enrichment.sections[id]?.some(key => enrichment.isReviewItem(draft.fields?.[key])));
             state.builder = next?.[0] || 'brand_foundation';
             state.section = next?.[3] ?? 0;
@@ -781,6 +821,7 @@
         for (const [key, value] of Object.entries(state.proposals)) if (stable(proposalValue(brand.brand_core, key, value)) === stable(brand.brand_core[key])) keepResolved(key);
         pendingWrite.command = null; pendingWrite.token = null;
         state.brand = brand; baseline = stable({ name: brand.name.trim(), website: normalizedWebsite(brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || ''), core: editableCore(brand.brand_core) }); state.dirty = contentDirty(); state.readOnly = brand.access.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(brand.access.role);
+        state.revisionConflict = false;
         state.syncRequired = !!brand.logo_url && !await verifyLogo(brand.logo_url);
         state.logo = state.syncRequired ? 'Logo saved. Synchronization needed.' : brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.';
         state.message = 'Latest Brand loaded. Your unsaved inputs are retained; review them before saving.';
@@ -855,9 +896,14 @@
     const doc = container.ownerDocument;
     const session = createSession({...options,confirmEnrichmentReview: (preview, review) => confirmEnrichmentReview(preview,review)}), s = session.state;
     let fileInput = null, lastFocusKey = null, hasRendered = false, updateWebsiteDraft = () => {};
+    let refreshJourney = () => {};
     const learnings = root.FunklixBrandLearnings?.create({ brand: s.brand, workspaceId:options.getContext().workspaceId, document: doc, language: options.language, fetchImpl: options.fetchImpl, current: session.current });
     const t = key => root.FunklixLanguage.t(key, options.language());
     function node(tag, text, parent) { const n = doc.createElement(tag); if (text) n.textContent = text; if (parent) parent.append(n); return n; }
+    const announcement = node('div', '', container);
+    announcement.className = 'sr-only';
+    announcement.setAttribute('role', 'status');
+    announcement.setAttribute('aria-atomic', 'true');
     function button(key, parent, action, id = key) {
       const b = node('button', t(key), parent); b.type = 'button'; b.dataset.profileKey = id;
       if (key === 'Save Brand Profile and continue' || key === 'Confirm and save Brand Profile') b.className = 'fk-btn fk-btn-primary';
@@ -887,7 +933,13 @@
       const input = node(multiline ? 'textarea' : 'input', '', wrap); input.value = value || ''; input.dataset.profileKey = id;
       if (multiline) input.rows = 4;
       input.disabled = s.readOnly || !!s.pending || !!s.returning;
-      input.addEventListener('input', () => { update(input.value); s.dirty = true; const status = input.closest('.profile-builder-field')?.querySelector('.profile-builder-status') || input.closest('.profile-field-card')?.querySelector('.profile-field-status'); if (status) status.textContent = t('Unsaved changes'); }); return input;
+      input.addEventListener('input', () => {
+        update(input.value);
+        s.dirty = true;
+        const status = input.closest('.profile-field-card')?.querySelector('.profile-field-status');
+        if (status && !s.builder) status.textContent = t('Unsaved changes');
+        if (s.builder && input.closest('[data-builder-field]')) refreshJourney();
+      }); return input;
     }
     function readable(value, parent) {
       if (Array.isArray(value)) { const list = node('ul', '', parent); value.forEach(item => readable(item, node('li', '', list))); }
@@ -915,10 +967,10 @@
       field_purpose_review:'Suggestion withheld: review whether it serves this field.',
       claim_grounding_review:'Suggestion withheld: a quantified claim needs supporting evidence.'
     };
-    function sourceDetails(field,parent,key) {
+    function sourceDetails(field,parent,key,label='View sources') {
       if (!field.evidence?.length) return;
       const details=node('details','',parent);details.dataset.disclosure='proposal-sources:'+key;
-      node('summary',t('View sources'),details);
+      node('summary',t(label),details);
       for(const e of field.evidence) {
         const quote=node('blockquote',e.excerpt,details);
         node('p',t({explicit_user_input:'Based on your description',authorized_canonical_brand:'Saved value',accepted_field_evidence:'Previously reviewed evidence'}[e.origin] || (e.url?'Website evidence':'User-provided information')),quote);
@@ -1145,7 +1197,7 @@
       }
     }
     function editSavedField(key) {
-      if (s.builder) { s.editField = key; goToBuilder(sectionForField(key), false); focusSavedEditor(key); return; }
+      if (s.builder && sectionForField(key)) { s.editField = key; goToBuilder(sectionForField(key), false); focusSavedEditor(key); return; }
       const group = FIELDS[key]?.[0] || 'Foundation';
       s.section = group === 'Foundation' ? 0 : SECTIONS.indexOf(group==='Brand Basics'?'Brand Assets':group);
       render();
@@ -1309,7 +1361,7 @@
       if(adoptable) {
         const editor=node('details','',proposal);editor.open=!inContext&&typeof value==='string';editor.dataset.disclosure='proposal-edit:'+key;node('summary',t('Edit suggestion'),editor);
         const error=node('p',t('Enter a valid suggested value.'),editor);error.className='profile-proposal-error';error.setAttribute('role','alert');error.hidden=!s.enrichmentEditErrors?.[key];
-        proposalEditor(key,clone(value),editor,next=>{error.hidden=session.editEnrichment(key,next);suggested.replaceChildren();node('strong',t('Suggested value'),suggested);readable(next,suggested);refreshEligibility();});
+        proposalEditor(key,clone(value),editor,next=>{error.hidden=session.editEnrichment(key,next);suggested.replaceChildren();node('strong',t('Suggested value'),suggested);readable(next,suggested);refreshEligibility();if(s.builder)refreshJourney();});
       }
       if(suggestion)node('p','',proposal).className='profile-proposal-exclusion';
       const actions=node('div','',proposal);actions.className='profile-review-actions';
@@ -1332,9 +1384,13 @@
       s.builder = step;
       s.section = BUILDER.find(([id]) => id === step)[3];
       s.questions = null;
-      s.message = '';
+      s.message = s.revisionConflict ? REVISION_CONFLICT : '';
       render();
       if (focus) container.querySelector('[data-section-title]')?.focus();
+    }
+    function openJourneyField(key) {
+      goToBuilder(sectionForField(key), false);
+      container.querySelector('#profile-builder-field-'+key)?.focus();
     }
     function goToProfile(index) {
       s.builder = null;
@@ -1361,21 +1417,134 @@
       try { return enrichment.compatibleTarget(key, current.value); }
       catch { return false; }
     }
+    function builderFieldState(key, chapter, dirty) {
+      const current = enrichmentCurrent(key);
+      const value = savedBuilderValue(key, current);
+      const saved = confirmedValue(value);
+      const supported = generatorAvailable(key, current);
+      const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
+      const accepted = enrichment.acceptedRecord(record);
+      const confirmed = saved && !!accepted && enrichment.sameValue(key, accepted.value, current.value);
+      const proposal = s.enrichment?.fields?.[key];
+      const outcome = proposal && enrichment.outcome(proposal);
+      const hasDraft = enrichment.isSuggestion(proposal);
+      const attention = !current.available || !!proposal && (
+        ['conflicting', 'quality_withheld', 'invalid_field', 'current_value_unavailable', 'no_usable_evidence'].includes(outcome)
+        || (hasDraft || enrichment.isReviewItem(proposal)) && (s.revisionConflict || s.enrichment.revision !== s.brand.revision)
+        || hasDraft && (!supported || !!s.enrichmentEditErrors[key]
+          || !meaningful(s.enrichmentEdits[key] ?? proposal.value))
+      ) || !!s.proposals[key] && !!s.proposalErrors[key];
+      const draft = !attention && (hasDraft || enrichment.isReviewItem(proposal) || !!s.proposals[key]);
+      const applicable = supported && !!JOURNEY_STARTERS[chapter]?.includes(key);
+      const status = confirmed ? 'confirmed' : saved ? 'saved' : !supported ? 'unavailable' : applicable ? 'empty' : 'optional';
+      let unsaved = false;
+      if (dirty && current.available) {
+        try {
+          const local = savedBuilderValue(key, { value: enrichment.target(s.core, key) });
+          unsaved = !writes.equal(local, value) && (meaningful(local) || meaningful(value));
+        } catch { /* An ambiguous local module has no inline editor. */ }
+      }
+      return { key, chapter, current, value, saved, accepted, confirmed, supported, attention, draft, applicable, status, unsaved };
+    }
+    function journeyState() {
+      const chapters = {};
+      const dirty = s.dirty;
+      const fields = Object.entries(enrichment.sections).flatMap(([chapter, keys]) => keys.map(key => builderFieldState(key, chapter, dirty)));
+      const count = (entries, state) => entries.filter(entry => entry[state]).length;
+      const coverage = entries => {
+        const starters = entries.filter(entry => entry.applicable);
+        const saved = count(starters, 'saved');
+        return { saved, total: starters.length, optionalSaved: count(entries, 'saved') - saved,
+          drafts: count(entries, 'draft'), attention: count(entries, 'attention') };
+      };
+      const knownKeys = new Set(fields.map(field => field.key));
+      const additionalReviews = Object.entries(s.enrichment?.fields || {}).filter(([key, proposal]) =>
+        !knownKeys.has(key) && enrichment.isReviewItem(proposal));
+      const overall = coverage(fields);
+      const otherDrafts = additionalReviews.filter(([, proposal]) => s.enrichment.revision === s.brand.revision && enrichment.isSuggestion(proposal)).length;
+      overall.drafts += otherDrafts;
+      overall.attention += additionalReviews.length - otherDrafts;
+      if (s.syncRequired || s.reconciliationWarning || s.revisionConflict && !overall.attention) overall.attention++;
+      for (const chapter of Object.keys(enrichment.sections)) {
+        const progress = coverage(fields.filter(field => field.chapter === chapter));
+        chapters[chapter] = { ...progress, status: progress.attention ? 'attention' : progress.drafts ? 'draft'
+          : progress.total && progress.saved === progress.total ? 'complete' : progress.saved ? 'started'
+            : progress.total ? 'explore' : progress.optionalSaved ? 'optionalSaved' : 'optionalChapter' };
+      }
+      const hasWebsiteEvidence = fields.some(field => field.confirmed && field.accepted.evidence?.some(source => enrichment.url(source?.url)));
+      chapters.discover = { status: s.analysis === 'Research unsuccessful' || s.research?.counts && !s.research.counts.processed
+        ? 'researchFailed' : s.research?.counts?.processed > 0 ? 'research' : s.discoveryDraft ? 'researchPending'
+          : hasWebsiteEvidence ? 'researchSaved' : 'explore' };
+      chapters.review = { status: overall.attention ? 'attention' : overall.drafts ? 'draft'
+        : overall.saved || overall.optionalSaved ? 'reviewClear' : 'reviewOpen', drafts: overall.drafts, attention: overall.attention };
+      return { chapters, fields, ...overall };
+    }
+    function countLabel(label, count) {
+      return t(label).replace('{count}', count);
+    }
+    function starterProgress({ saved, total }) {
+      return t('{saved} of {total} key fields saved').replace('{saved}', saved).replace('{total}', total);
+    }
+    function chapterProgress(progress) {
+      return [
+        progress.total ? starterProgress(progress) : '',
+        progress.optionalSaved === 1 ? t('1 additional field saved')
+          : progress.optionalSaved ? countLabel('{count} additional fields saved', progress.optionalSaved) : '',
+        progress.drafts ? countLabel('Drafts: {count}', progress.drafts) : '',
+        progress.attention ? countLabel('Needs attention: {count}', progress.attention) : ''
+      ].filter(Boolean).join(' · ');
+    }
+    function showJourneyState(parent, status, mark = true) {
+      if (parent.dataset.journeyState === status) return;
+      const [icon, label] = JOURNEY_STATES[status];
+      parent.dataset.journeyState = status;
+      parent.replaceChildren();
+      if (mark) {
+        const symbol = node('span', icon, parent);
+        symbol.setAttribute('aria-hidden', 'true');
+      }
+      node('span', t(label), parent);
+    }
     function renderBuilderNavigation(parent) {
       const nav = node('nav', '', parent);
       nav.className = 'profile-builder-nav';
-      nav.setAttribute('aria-label', t('Guided Brand Builder'));
-      BUILDER.forEach(([step, label, , index]) => {
-        const entry = button(label, nav, () => goToBuilder(step), 'builder-'+step);
+      nav.setAttribute('aria-label', t('Brand Journey'));
+      const header = node('div', '', nav);
+      header.className = 'profile-journey-overview';
+      node('h3', t('Brand Journey'), header);
+      const summary = node('div', '', header);
+      summary.className = 'profile-journey-summary';
+      const track = node('progress', '', summary);
+      const count = node('span', '', summary);
+      const chapters = node('ol', '', nav);
+      chapters.className = 'profile-journey-chapters';
+      BUILDER.forEach(([step, label], index) => {
+        const item = node('li', '', chapters);
+        const entry = button(label, item, () => goToBuilder(step), 'builder-'+step);
         entry.setAttribute('aria-current', s.builder === step ? 'step' : 'false');
-        sectionIcon(step === 'brand_foundation' ? 4 : index, entry);
-        const fields = enrichment.sections[step];
-        if (!fields) return;
-        const saved = fields.filter(key => confirmedValue(savedBuilderValue(key, enrichmentCurrent(key)))).length;
-        const drafts = fields.filter(key => s.enrichment?.revision === s.brand.revision && enrichment.isSuggestion(s.enrichment.fields[key])).length;
-        const counts = node('small', [saved ? saved+' '+t(saved === 1 ? 'saved field' : 'saved fields') : '', drafts ? drafts+' '+t(drafts === 1 ? 'draft suggestion' : 'draft suggestions') : ''].filter(Boolean).join(' · '), entry);
-        counts.hidden = !saved && !drafts;
+        entry.replaceChildren();
+        const marker = node('span', String(index + 1), entry);
+        marker.className = 'profile-journey-marker';
+        marker.setAttribute('aria-hidden', 'true');
+        node('span', t(label), entry).className = 'profile-journey-label';
+        node('small', '', entry).className = 'profile-journey-state';
+        node('small', '', entry).className = 'profile-journey-counts';
       });
+      return model => {
+        const label = model.total ? starterProgress(model) : t('Profile progress');
+        track.hidden = !model.total;
+        track.max = model.total || 1;
+        track.value = model.saved;
+        track.setAttribute('aria-label', label);
+        count.textContent = model.total ? label : '';
+        [...chapters.children].forEach((item, index) => {
+          const chapter = model.chapters[BUILDER[index][0]];
+          showJourneyState(item.querySelector('.profile-journey-state'), chapter.status);
+          const counts = item.querySelector('.profile-journey-counts');
+          counts.textContent = chapterProgress(chapter);
+          counts.hidden = !counts.textContent;
+        });
+      };
     }
     function renderBuilderQuestion(key, parent, scope, canImprove) {
       const guide = s.questionByField[key];
@@ -1401,16 +1570,16 @@
         container.querySelector('[data-profile-key="questions-'+key+'"]')?.focus();
       }, 'skip-question-'+key);
     }
-    function renderBuilderFields(step, section) {
+    function renderBuilderFields(step, section, model) {
       const toolbar = node('div', '', section);
       toolbar.className = 'profile-builder-tools';
       if (s.pending === 'Preparing enrichment draft…') {
         const progress = node('p', t(s.pending), toolbar);
         progress.setAttribute('role', 'status');
       }
-      const keys = enrichment.sections[step];
-      const current = Object.fromEntries(keys.map(key => [key, enrichmentCurrent(key)]));
-      const generatable = keys.filter(key => generatorAvailable(key, current[key]));
+      const entries = model.fields.filter(field => field.chapter === step);
+      const keys = entries.map(field => field.key);
+      const generatable = entries.filter(field => field.supported).map(field => field.key);
       const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
       const results = keys.filter(key => s.enrichment?.fields[key]);
       const targets = generatable.filter(key => !enrichment.isReviewItem(activeDraft?.fields[key]));
@@ -1418,7 +1587,6 @@
         const generate = button('Generate suggestions for this section', toolbar, () => {
           void session.enrichProfile({ action: 'draft', section: step, targetFields: targets, intent: 'improve' }, { guided: true });
         }, 'generate-section-enrichment');
-        generate.className = 'fk-btn fk-btn-primary';
         generate.disabled ||= !targets.length;
         if (targets.length !== generatable.length) node('p', t('Current drafts stay available while you work on other fields.'), toolbar);
       }
@@ -1455,41 +1623,44 @@
       }
       const cards = node('div', '', section);
       cards.className = 'profile-builder-fields';
-      for (const key of keys) {
+      const nextField = entries.find(field => field.attention || field.draft)
+        || entries.find(field => field.applicable && !field.saved && !s.laterFields[field.key]);
+      for (const entry of entries) {
+        const { key, value, saved: populated, accepted, current, unsaved } = entry;
         const card = node('article', '', cards);
         card.className = 'profile-builder-field';
         card.dataset.builderField = key;
+        if (nextField === entry) card.classList.add('profile-builder-field-next');
         const heading = node('div', '', card);
         heading.className = 'profile-builder-field-heading';
         const fieldTitle = node('h4', enrichmentLabel(key), heading);
         fieldTitle.id = 'profile-builder-field-'+key;
+        fieldTitle.tabIndex = -1;
         card.setAttribute('aria-labelledby', fieldTitle.id);
-        const value = savedBuilderValue(key, current[key]);
-        const populated = confirmedValue(value);
         const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
-        const accepted = enrichment.acceptedRecord(record);
         const field = s.enrichment?.fields[key];
         const deferred = s.laterFields[key] || record?.decision === 'postponed';
-        const status = !current[key].available ? 'Current value unavailable'
-          : populated ? accepted && enrichment.sameValue(key, accepted.value, current[key].value) ? 'User-confirmed' : 'Saved'
-          : deferred ? 'Deferred for later' : 'Empty and optional';
-        node('span', t(status), heading).className = 'profile-builder-status';
-        node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
-        let local;
-        try { local = savedBuilderValue(key, { value: enrichment.target(s.core, key) }); } catch { local = value; }
-        if (s.dirty && !writes.equal(local, value) && (meaningful(local) || meaningful(value))) node('p', t('Unsaved changes'), card);
+        node('div', '', heading).className = 'profile-builder-statuses';
+        if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
         if (populated) {
-          const saved = node('div', '', card);
+          const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
+          const saved = node(compact ? 'details' : 'div', '', card);
           saved.className = 'profile-builder-saved';
+          if (compact) {
+            saved.dataset.disclosure = 'builder-value:'+key;
+            node('summary', t('View saved value'), saved);
+          }
           readable(value, saved);
         }
-        if (deferred && populated) node('p', t('Deferred for later'), card);
-        if (accepted) sourceDetails(accepted, card, 'builder-saved:'+key);
-        if (!s.readOnly && current[key].available && (generatable.includes(key) || !enrichment.modules.includes(key))) {
+        if (deferred) node('p', t('Deferred for later'), card).className = 'profile-builder-description';
+        if (accepted) sourceDetails(accepted, card, 'builder-saved:'+key,
+          entry.confirmed ? 'View sources' : 'View historical sources');
+        if (!s.readOnly && current.available && (generatable.includes(key) || !enrichment.modules.includes(key))) {
           const edit = node('details', '', card);
           edit.dataset.disclosure = 'builder-edit:'+key;
-          edit.open = s.editField === key;
-          node('summary', t(populated ? 'Edit saved field' : 'Write myself'), edit);
+          edit.open = s.editField === key || unsaved;
+          if (edit.open) edit.dataset.keepOpen = '';
+          node('summary', t(populated ? 'Edit saved field' : 'Write myself'), edit).dataset.profileKey = 'builder-edit-'+key;
           fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
           button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
         }
@@ -1497,6 +1668,16 @@
           renderDraftField([key,field], card, true, plan, refreshEligibility, true);
         }
         if (enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
+        const coaching = node('div', '', card);
+        coaching.className = 'profile-field-coaching';
+        const [explanation, reflection] = FIELD_COACHING[key];
+        for (const [action, copy] of [['Explain it', explanation], ['Challenge this', reflection]]) {
+          const info = node('details', '', coaching);
+          info.dataset.disclosure = action+':'+key;
+          node('summary', t(action), info).dataset.profileKey = action+':'+key;
+          if (action === 'Challenge this') node('p', t('Reflection prompt'), info).className = 'profile-coaching-label';
+          node('p', t(copy), info);
+        }
         if (s.readOnly) continue;
         const actions = node('div', '', card);
         actions.className = 'profile-review-actions';
@@ -1505,13 +1686,12 @@
           continue;
         }
         const scope = { section: step, targetFields: [key] };
-        const canImprove = enrichment.improvementValue(key, current[key].value) !== null;
+        const canImprove = enrichment.improvementValue(key, current.value) !== null;
         const pendingSuggestion = enrichment.isSuggestion(activeDraft?.fields[key]);
         if (!pendingSuggestion) button(canImprove ? 'Improve with AI' : 'Suggest with AI', actions, () => {
           void session.enrichProfile({ ...scope, action: 'suggest', field: key, ...(canImprove ? { intent: 'improve' } : {}) }, { guided: true });
         }, 'suggest-'+key);
-        const question = s.questionByField[key];
-        const label = pendingSuggestion ? 'Refine with AI' : question && !deferred ? 'Answer an optional question' : 'Help me figure it out';
+        const label = pendingSuggestion ? 'Refine with AI' : 'Help me figure it out';
         button(label, actions, () => {
           if (s.questionByField[key]?.language === options.language()) { s.questions = s.questionByField[key]; render(); }
           else void session.enrichProfile({ ...scope, action: 'questions', field: key }, { guided: true });
@@ -1545,14 +1725,55 @@
         for (const index of [1,5,6]) button(SECTIONS[index], links, () => goToProfile(index), 'builder-open-'+index);
       }
     }
+    function renderJourneyReview(section) {
+      const overview = node('section', '', section);
+      overview.className = 'profile-journey-review';
+      node('h4', t('Your progress'), overview);
+      const content = node('div', '', overview);
+      const groups = [
+        ['User-confirmed', field => field.confirmed],
+        ['Saved · confirmation unknown', field => field.saved && !field.confirmed],
+        ['Drafts to review', field => field.draft],
+        ['Needs attention', field => field.attention],
+        ['Optional areas for later', field => !field.saved && !field.applicable && !field.attention && !field.draft],
+        ['Key fields still empty', field => field.applicable && !field.saved && !field.attention && !field.draft]
+      ];
+      let lastGroups;
+      return model => {
+        const entries = groups.map(([label, matches]) => [label, model.fields.filter(matches).map(field => field.key)]);
+        const signature = JSON.stringify(entries);
+        if (signature === lastGroups) return;
+        lastGroups = signature;
+        const open = new Map([...content.children].map(details => [details.dataset.disclosure, details.open]));
+        content.replaceChildren();
+        for (const [label, keys] of entries) {
+          if (!keys.length) continue;
+          const details = node('details', '', content);
+          details.dataset.disclosure = 'journey-review:'+label;
+          details.open = open.get(details.dataset.disclosure) ?? (label === 'Drafts to review' || label === 'Needs attention');
+          node('summary', t(label)+' ('+keys.length+')', details);
+          const list = node('ul', '', details);
+          for (const key of keys) {
+            const item = node('li', '', list);
+            const link = node('a', enrichmentLabel(key), item);
+            link.href = '#profile-builder-field-'+key;
+            link.dataset.profileKey = 'journey-review:'+label+':'+key;
+            link.addEventListener('click', event => { event.preventDefault(); openJourneyField(key); });
+          }
+        }
+      };
+    }
     function render() {
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
       if (focused) lastFocusKey = focused;
       const expanded = hasRendered ? new Map([...container.querySelectorAll('details[data-disclosure]')].map(n => [n.dataset.disclosure, n.open])) : new Map();
       hasRendered = true;
       options.onBusy?.(!!s.pending || !!s.returning);
-      container.replaceChildren(); container.classList.add('guided-brand-profile');
+      for (const child of [...container.children]) if (child !== announcement) child.remove();
+      container.classList.add('guided-brand-profile');
       container.classList.toggle('profile-builder-active', !!s.builder); container.setAttribute('aria-busy', String(!!s.pending));
+      const step = BUILDER.find(([id]) => id === s.builder);
+      const model = step && journeyState();
       const header = node('section', '', container); header.className = 'profile-header';
       const mark = node('div', '', header); mark.className = 'profile-logo'; root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand logo') });
       const identity = node('div', '', header); identity.className = 'profile-identity'; node('h3', `${t('Brand Profile')} – ${s.brand.name}`, identity);
@@ -1566,20 +1787,20 @@
       };
       function normalizedSite(value) { try { return website(value); } catch { return value; } }
       updateWebsiteDraft();
-      node('p', t(s.builder ? 'Guided Brand Builder' : 'These details help shape your future campaigns.'), identity);
-      if (!s.builder) button('Guided Brand Builder', identity, () => goToBuilder('discover'), 'open-guided-builder');
+      if (!step) {
+        node('p', t('These details help shape your future campaigns.'), identity);
+        button('Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
+      }
       const states = readiness(s.brand);
       const complete = states.filter(r => r.status === 'complete').length;
       if (!s.builder) {
         const completion = node('p', `${complete}/7 ${t('Complete')}`, header); completion.className = 'profile-completion'; completion.title = t('Profile coverage, not factual verification.');
         const ring = node('span', '', completion); ring.className = 'profile-completion-ring'; ring.setAttribute('aria-hidden', 'true'); ring.style.setProperty('--profile-progress', `${complete / 7 * 100}%`);
       }
+      const updateNavigation = step && renderBuilderNavigation(container);
       if (s.readOnly) node('p', t('Your access is read-only'), container);
       const sidebar = s.builder ? node('aside', '', container) : container;
-      if (s.builder) {
-        sidebar.className = 'profile-builder-sidebar';
-        renderBuilderNavigation(sidebar);
-      }
+      if (s.builder) sidebar.className = 'profile-builder-sidebar';
       const nav = node('nav', '', sidebar); nav.className = 'profile-legacy-nav'; nav.setAttribute('aria-label', t('Brand Profile sections'));
       const navBrowser = node('details', '', nav); navBrowser.className = 'profile-nav-browser'; navBrowser.dataset.disclosure = 'navigation-browser'; navBrowser.open = !s.builder && (!root.innerWidth || root.innerWidth > 768);
       node('summary', t(s.builder ? 'Full Brand Profile' : 'Brand Profile sections'), navBrowser);
@@ -1596,14 +1817,33 @@
       }
       SECTIONS.forEach((key, index) => { const r = states.find(item => item.section === key) || { status: 'neutral', label: STATUS.neutral }; const b = button(key, destinations.get(index), () => goToProfile(index)); if (key === 'Brand Learnings') { b.textContent = 'Learnings'; b.setAttribute('aria-label', 'Learnings'); } sectionIcon(index, b); b.dataset.readiness = r.status; b.title = `${t(key)}: ${t(r.label)}`; b.setAttribute('aria-label', t(key)); const status = node('span', t(r.label), destinations.get(index)); status.id = `brand-section-status-${index}`; status.hidden = true; b.setAttribute('aria-describedby', status.id); b.dataset.statusIcon = { complete: '✓', partial: '◐', empty: '○', neutral: '–' }[r.status]; b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false'); });
       const section = node('section', '', container); section.className = 'profile-section';
-      const step = BUILDER.find(([id]) => id === s.builder);
-      const title = node('h3', step ? t(step[1]) : SECTIONS[s.section] === 'Brand Learnings' ? 'Learnings' : t(SECTIONS[s.section]), section); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
-      if (step) node('p', t(step[2]), section).className = 'profile-builder-description';
+      const intro = step ? node('header', '', section) : section;
+      let chapterState, chapterCounts, progression, updateReview;
+      if (step) {
+        intro.className = 'profile-chapter-header';
+        node('p', countLabel('Chapter {count} of 6', BUILDER.indexOf(step) + 1), intro).className = 'profile-chapter-number';
+      }
+      const title = node('h3', step ? t(step[1]) : SECTIONS[s.section] === 'Brand Learnings' ? 'Learnings' : t(SECTIONS[s.section]), intro); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
+      if (step) {
+        node('p', t(step[2]), intro).className = 'profile-builder-description';
+        const status = node('div', '', intro);
+        status.className = 'profile-chapter-status';
+        chapterState = node('span', '', status);
+        chapterCounts = node('span', '', status);
+        const index = BUILDER.indexOf(step);
+        progression = node('div', '', intro);
+        progression.className = 'profile-builder-progression';
+        if (index > 0) button('Back', progression, () => goToBuilder(BUILDER[index-1][0]), 'builder-back');
+        if (index < BUILDER.length-1) {
+          const next = button('Continue', progression, () => goToBuilder(BUILDER[index+1][0]), 'builder-continue');
+          next.className = 'fk-btn fk-btn-primary';
+        }
+      }
       if (s.builder === 'discover') {
         researchEntry(section, true);
         if (!s.readOnly) node('p', t('Accepted website evidence is available to later suggestions.'), section).className = 'profile-builder-description';
       } else if (step && Object.hasOwn(enrichment.sections, step[0])) {
-        renderBuilderFields(step[0], section);
+        renderBuilderFields(step[0], section, model);
       } else if (SECTIONS[s.section] === 'Brand Learnings') {
         const library = node('div', '', section);
         if (learnings) learnings.attach(library);
@@ -1630,6 +1870,10 @@
         fields('Foundation', section);
         if (!s.readOnly) button('Prepare enrichment draft', section, () => { requestEnrichment({description:s.core.brandCore || '', ...(s.website.trim() ? {domainUrl:s.website} : {})}); });
       } else if (SECTIONS[s.section] === 'Review') {
+        if (step) {
+          updateReview = renderJourneyReview(section);
+          updateReview(model);
+        }
         if (s.enrichment) {
           if(Object.values(s.enrichment.fields || {}).some(enrichment.isSuggestion))node('p',t('Review and edit suggestions, then accept individually or save eligible suggestions together.'),section);
           if (!s.readOnly) button('Discard enrichment draft', section, () => { session.clearEnrichment(); render(); });
@@ -1641,12 +1885,14 @@
           savedReview.className='profile-review-history';
           node('summary',t('Saved profile and previous reviews')+(records.length?' · '+records.length+' '+t('Already reviewed'):''),savedReview);
         }
-        const list = node('ul', '', savedReview);
-        for (const key of ['Brand Basics', 'Foundation', 'Audience', 'Voice & Messaging', 'Offers & Proof']) {
-          const complete = key === 'Brand Basics' ? !!s.name.trim() && !!s.website.trim()
-            : key === 'Offers & Proof' ? meaningful(s.core.valueProposition) || s.core.customTiles?.some(tile => ['product_knowledge','business_plan','pitch_deck','whitepaper'].includes(tile.moduleType) && meaningful(tile.content))
-            : Object.entries(FIELDS).filter(([, [group]]) => group === key).some(([field]) => meaningful(s.core[field]));
-          node('li', `${t(key)}: ${t(complete ? 'Provided' : 'Can be completed')}`, list);
+        if (!step) {
+          const list = node('ul', '', savedReview);
+          for (const key of ['Brand Basics', 'Foundation', 'Audience', 'Voice & Messaging', 'Offers & Proof']) {
+            const complete = key === 'Brand Basics' ? !!s.name.trim() && !!s.website.trim()
+              : key === 'Offers & Proof' ? meaningful(s.core.valueProposition) || s.core.customTiles?.some(tile => ['product_knowledge','business_plan','pitch_deck','whitepaper'].includes(tile.moduleType) && meaningful(tile.content))
+              : Object.entries(FIELDS).filter(([, [group]]) => group === key).some(([field]) => meaningful(s.core[field]));
+            node('li', `${t(key)}: ${t(complete ? 'Provided' : 'Can be completed')}`, list);
+          }
         }
         node('p', `${t('Website analysis')}: ${t(s.analysis)}`, savedReview); logo(savedReview);
         function renderPastReview(key,record,id) {
@@ -1677,7 +1923,8 @@
           const attention=latest.excluded.filter(({key})=>enrichment.isReviewItem(s.enrichment.fields[key]));
           const available=reviewFields.filter(([,field])=>enrichment.isSuggestion(field)).length;
           const summary=section.querySelector('.profile-review-counts');
-          if(summary)summary.textContent=reviewFields.length+' '+t('Review items')+' · '+available+' '+t('Available suggestions')+' · '+latest.accepted.length+' '+t('Eligible for acceptance')+' · '+attention.length+' '+t('Needs attention');
+          const exclusions = step ? countLabel('Excluded from batch: {count}', attention.length) : attention.length+' '+t('Needs attention');
+          if(summary)summary.textContent=reviewFields.length+' '+t('Review items')+' · '+available+' '+t('Available suggestions')+' · '+latest.accepted.length+' '+t('Eligible for acceptance')+' · '+exclusions;
           const skipped=section.querySelector('.profile-review-skipped');
           if(skipped){skipped.hidden=!attention.length;skipped.replaceChildren();node('summary',t('Skipped suggestions')+' ('+attention.length+')',skipped);for(const item of attention)node('p',enrichmentLabel(item.key)+': '+t(item.reason),skipped);}
           const bulk=section.querySelector('[data-profile-key="accept-all-enrichment"]');
@@ -1694,7 +1941,7 @@
           }
         };
         if(s.enrichment) {
-          const header=node('section','',section);header.className='profile-review-header';section.insertBefore(header,section.children[1] || null);
+          const header=node('section','',section);header.className='profile-review-header';section.insertBefore(header,section.children[step ? 2 : 1] || null);
           node('p','',header).className='profile-review-counts';
           const bulk=button('Accept all suggestions',header,()=>{void session.acceptAllEnrichment();},'accept-all-enrichment');bulk.className='fk-btn fk-btn-primary';
           const skipped=node('details','',header);skipped.className='profile-review-skipped';skipped.dataset.disclosure='review-skipped';
@@ -1771,16 +2018,6 @@
         node('p', t('Campaign snapshots change only after an explicit campaign update.'), section);
         if (options.hasSnapshot?.()) button('Campaign Brand Snapshot', section, () => options.onSnapshot());
       } else fields(SECTIONS[s.section], section);
-      if (step) {
-        const index = BUILDER.indexOf(step);
-        const progression = node('div', '', section);
-        progression.className = 'profile-builder-progression';
-        if (index > 0) button('Back', progression, () => goToBuilder(BUILDER[index-1][0]), 'builder-back');
-        if (index < BUILDER.length-1) {
-          const next = button('Continue', progression, () => goToBuilder(BUILDER[index+1][0]), 'builder-continue');
-          next.className = 'fk-btn fk-btn-primary';
-        }
-      }
       if (s.questions && !step) {
         const guide = node('section', '', section); guide.className = 'profile-question-guide';
         node('h4', enrichmentLabel(s.questions.field), guide);
@@ -1810,14 +2047,17 @@
       if (s.addedCount) node('p', t('{count} details added from the website.').replace('{count}', s.addedCount), container).setAttribute('role', 'status');
       if (s.autoKeys.length && !s.pending) button('Retry adding website details', container, () => { void session.retryAutomatic(); });
       const inlinePending = step && enrichment.sections[step[0]] && s.pending === 'Preparing enrichment draft…';
-      const feedback = node('p', inlinePending ? '' : t(s.pending || s.message), container); feedback.className = 'profile-feedback'; feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
+      const feedback = node('p', inlinePending ? '' : t(s.pending || s.message), container); feedback.className = 'profile-feedback';
+      if (!step) feedback.setAttribute('role', 'status');
       const actions = node('div', '', container); actions.className = 'profile-actions';
       if (!s.readOnly) {
-        button('Confirm and save Brand Profile', actions, () => { void session.save(); });
+        const save = button('Confirm and save Brand Profile', actions, () => { void session.save(); });
+        if (step) save.classList.remove('fk-btn-primary');
         button(s.syncRequired || s.reconciliationWarning ? 'Reload saved Brand' : 'Reload latest Brand', actions, () => { void session.reload(); });
       }
       if (!s.readOnly && s.dirty) button('Discard profile changes', actions, () => { session.discard(); render(); }, 'discard-profile-changes');
-      if (options.hasProject() || SECTIONS[s.section] === 'Review') button(options.hasProject() ? 'Save Brand Profile and continue' : s.builder === 'review' ? 'Continue to workspace' : 'Back', actions, async () => {
+      const continueIn = s.builder === 'review' ? progression : actions;
+      if (options.hasProject() || SECTIONS[s.section] === 'Review') button(options.hasProject() ? 'Save Brand Profile and continue' : s.builder === 'review' ? 'Continue to workspace' : 'Back', continueIn, async () => {
         if (options.hasProject() && !s.readOnly) {
           if (!await session.save()) return;
           // Optional unuploaded files/suggestions stay in the account's memory cache.
@@ -1826,21 +2066,51 @@
         if (!session.current()) return;
         s.returning = true; render();
         try { await options.onContinue(); } finally { s.returning = false; if (session.current()) render(); }
-      });
+      }).classList.toggle('fk-btn-primary', s.builder === 'review' || options.hasProject());
       if (options.hasSnapshot?.()) button('Campaign Brand Snapshot', actions, () => options.onSnapshot());
       button('Advanced options', actions, () => options.onAdvanced(session));
       [...container.querySelectorAll('details')].forEach((n, i) => {
         n.dataset.disclosure ||= n.className + ':' + (n.closest('[data-field]')?.dataset.field || n.querySelector('summary')?.textContent || i);
-        if (expanded.has(n.dataset.disclosure)) n.open = expanded.get(n.dataset.disclosure);
+        if (expanded.has(n.dataset.disclosure) && n.dataset.keepOpen === undefined) n.open = expanded.get(n.dataset.disclosure);
         if (n.className === 'profile-nav-browser' && !s.builder && root.innerWidth > 768) n.open = true;
       });
+      function updateJourney(current) {
+        updateNavigation(current);
+        updateReview?.(current);
+        const chapter = current.chapters[step[0]];
+        showJourneyState(chapterState, chapter.status);
+        chapterCounts.textContent = chapterProgress(chapter);
+        chapterCounts.hidden = !chapterCounts.textContent;
+        for (const field of current.fields) {
+          const badges = section.querySelector(`[data-builder-field="${field.key}"] .profile-builder-statuses`);
+          if (!badges) continue;
+          badges.replaceChildren();
+          showJourneyState(node('span', '', badges), field.status, false);
+          badges.firstChild.className = 'profile-builder-status';
+          if (field.attention || field.draft) showJourneyState(node('span', '', badges), field.attention ? 'attention' : 'draft');
+          if (field.unsaved) node('span', t('Unsaved changes'), badges);
+        }
+        const confirmed = current.fields.filter(field => field.confirmed).length;
+        const status = [t(step[1]), current.total ? starterProgress(current) : '', t(JOURNEY_STATES[chapter.status][1]),
+          confirmed === 1 ? t('1 field user-confirmed') : confirmed ? countLabel('{count} fields user-confirmed', confirmed) : '',
+          t(s.pending || s.message)].filter(Boolean).join('. ');
+        if (announcement.textContent !== status) announcement.textContent = status;
+      }
+      refreshJourney = step ? () => updateJourney(journeyState()) : () => {};
+      if (step) updateJourney(model);
+      else announcement.textContent = '';
       if (s.pending === 'Preparing enrichment draft…' && (!s.builder || s.builder === 'discover')) container.querySelector('.profile-research-loading')?.scrollIntoView({ block: 'nearest' });
       const restoreKey = focused || (!s.pending ? lastFocusKey : null);
       if (restoreKey) {
         const target = [...container.querySelectorAll('[data-profile-key]')].find(n => n.dataset.profileKey === restoreKey);
+        const field = step && /^(?:suggest|questions|accept-enrichment|reject-enrichment|postpone-enrichment)-(.+)$/.exec(restoreKey)?.[1];
         if (s.questions && restoreKey.startsWith('questions-')) container.querySelector('.profile-question-guide textarea')?.focus();
         else if (target && !target.disabled) target.focus();
-        else if (!s.pending) (container.querySelector('.profile-proposal textarea') || title).focus();
+        else if (!s.pending) {
+          const fallback = step ? field && container.querySelector('#profile-builder-field-'+field)
+            : container.querySelector('.profile-proposal textarea');
+          (fallback || title).focus();
+        }
         if (!s.pending) lastFocusKey = null;
       }
     }

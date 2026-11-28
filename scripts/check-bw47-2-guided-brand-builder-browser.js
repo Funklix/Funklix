@@ -9,6 +9,7 @@ const { B, W, EMAIL, clone } = require('./fixtures/bw36-13r5-local-runtime');
 const { sections } = require('../brand-enrichment-contract');
 const homeFixture = require('./fixtures/home-browser');
 const output = 'work/bw47-2/screenshots';
+const journeyOutput = 'work/bw47-3/screenshots';
 const Y = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const quote = 'Northstar repairs hand tools for independent workshops.';
 const sourceUrl = 'https://northstar.example/';
@@ -18,8 +19,23 @@ function prepare(r, populated = false) {
   const core = r.db.brands[0].brand_core;
   Object.assign(core, { brandCore: '', valueProposition: '', toneOfVoice: [], personas: [], customTiles: [],
     brandAssets: { domain: '', colors: [], typography: '', references: [] } });
-  if (populated) Object.assign(core, { brandCore: quote, valueProposition: 'Keep useful tools working.',
-    toneOfVoice: ['Patient and specific'], personas: [{ name: 'Workshop owner', note: 'Chooses the repair service.' }] });
+  if (populated) Object.assign(core, {
+    brandCore: quote,
+    valueProposition: 'Keep useful tools working.',
+    personas: [{ name: 'Workshop owner', note: 'Chooses the repair service.' }],
+    toneOfVoice: ['Patient and specific'],
+    messagingPillars: ['Repair locally and keep tools in use'],
+    contentGuidelines: ['Describe the repair process in everyday language'],
+    keywords: ['hand tool repair'],
+    dosAndDonts: { dos: ['Name the part being repaired'], donts: ['Promise an unverified turnaround'] },
+    brandVoiceExamples: { good: 'The handle can be replaced.', avoid: 'Your tool will be as good as new.' },
+    brandAssets: { domain: sourceUrl, colors: ['#623db5'], typography: 'Inter', references: [sourceUrl] },
+    customTiles: [
+      { id: 'km_mission_fixture', moduleType: 'mission', content: 'Keep workshop tools useful.', title: 'Mission' },
+      { id: 'km_vision_fixture', moduleType: 'vision', content: 'Make local repair widely available.', title: 'Vision' },
+      { id: 'km_values_fixture', moduleType: 'values', content: 'Be clear about what can be repaired.', title: 'Values' }
+    ]
+  });
 }
 
 async function open(f, language, target) {
@@ -36,6 +52,8 @@ async function runJourney(browser, language) {
   const { page, r } = f;
   const key = value => page.locator(`[data-profile-key="${value}"]`);
   const card = value => page.locator(`[data-builder-field="${value}"]`);
+  const chapterState = value => key('builder-'+value).locator('.profile-journey-state').getAttribute('data-journey-state');
+  const progress = () => page.locator('.profile-builder-nav progress').evaluate(bar => [bar.value, bar.max]);
   const idle = () => page.waitForFunction(() => !brandProfileController.busy());
   const dialog = page.locator('.brand-suggestion-dialog[open]');
   const writes = () => r.requests.filter(item => item.method === 'PUT');
@@ -110,6 +128,13 @@ async function runJourney(browser, language) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `${output}/${name}.png`, fullPage: true, animations: 'disabled' });
   };
+  const journeyShot = async (name, target = '.profile-header') => {
+    await page.locator(target).evaluate(async element => {
+      await document.fonts.ready;
+      element.scrollIntoView({block: 'start'});
+    });
+    await page.screenshot({ path: `${journeyOutput}/${name}.png`, animations: 'disabled' });
+  };
   const confirm = async () => {
     await page.waitForFunction(() => !brandProfileController.busy() || document.querySelector('.brand-suggestion-dialog[open]'));
     if (await dialog.count()) await dialog.locator('.fk-btn-primary').click();
@@ -121,6 +146,21 @@ async function runJourney(browser, language) {
     assert.equal(await page.locator('[data-section-title]').textContent(), de ? 'Entdecken' : 'Discover');
     assert(await key('research-domain').isVisible());
     assert.equal(requests.length, 0);
+    assert.deepEqual(await progress(), [0, 5]);
+    const navigation = page.locator('.profile-builder-nav');
+    assert.equal(await navigation.getByRole('listitem').count(), 6);
+    assert(await navigation.evaluate(nav => nav.previousElementSibling.matches('.profile-header') &&
+      nav.getBoundingClientRect().bottom <= document.querySelector('.profile-section').getBoundingClientRect().top));
+    assert.equal(await chapterState('discover'), 'explore');
+    assert.equal(await chapterState('brand_identity'), 'optionalChapter');
+    assert.equal(await chapterState('review'), 'reviewOpen');
+    if (!de) await journeyShot('desktop-journey');
+    for (const step of ['review', 'brand_identity', 'voice_messaging', 'audience_offers', 'brand_foundation', 'discover']) {
+      await key('builder-'+step).click();
+      assert.equal(await key('builder-'+step).getAttribute('aria-current'), 'step');
+    }
+    assert.equal(requests.length, 0);
+    assert.equal(writes().length, 0);
     await shot('overview');
     await key('builder-continue').focus();
     await page.keyboard.press('Enter');
@@ -130,11 +170,24 @@ async function runJourney(browser, language) {
     assert.equal(requests.length, 0);
     await shot('foundation');
 
+    await key('Explain it:mission').focus();
+    await page.keyboard.press('Enter');
+    assert(await key('Explain it:mission').locator('..').evaluate(details => details.open));
+    assert.match(await key('Explain it:mission').locator('..').textContent(), de ? /Eine Mission beschreibt/ : /A mission explains/);
+    await key('Challenge this:mission').click();
+    assert.match(await key('Challenge this:mission').locator('..').textContent(), de ? /Frage zum Nachdenken/ : /Reflection prompt/);
+    assert.equal(requests.length, 0);
+    assert.equal(writes().length, 0);
+    if (!de) await journeyShot('explain-and-reflect', '[data-builder-field="mission"]');
+    await key('Challenge this:mission').click();
+    await key('Explain it:mission').click();
+
     await key('questions-mission').click();
     await idle();
     assert.equal(requests.at(-1).action, 'questions');
     assert.equal(processed.length, 0);
     await key('answer-mission').fill(de ? 'Werkzeuge länger nutzbar machen.' : 'Keep tools useful for longer.');
+    if (!de) await journeyShot('field-assistance', '[data-builder-field="mission"]');
     await key('skip-question-mission').click();
     assert.equal(processed.length, 0);
     assert.equal(await key('answer-mission').count(), 0);
@@ -151,6 +204,12 @@ async function runJourney(browser, language) {
     assert.equal(requests.at(-1).section, 'brand_foundation');
     assert.equal(requests.at(-1).answers.length, 1);
     assert(await key('accept-enrichment-mission').isEnabled());
+    assert.deepEqual(await progress(), [0, 5]);
+    assert.equal(await chapterState('brand_foundation'), 'draft');
+    await key('builder-review').click();
+    assert.equal(await chapterState('review'), 'draft');
+    await key('journey-review:Drafts to review:mission').click();
+    assert(await page.locator('#profile-builder-field-mission').evaluate(field => field === document.activeElement));
     await key('builder-review').click();
     await key('Discard enrichment draft').click();
     assert.equal(writes().length, 0);
@@ -160,6 +219,7 @@ async function runJourney(browser, language) {
     await key('research-start').click();
     await idle();
     assert.equal(crawls, 1);
+    assert.equal(await chapterState('discover'), 'research');
     assert.equal(await key('builder-brand_foundation').getAttribute('aria-current'), 'step');
     assert(await page.locator('.profile-research-results').textContent().then(value => /1/.test(value)));
     assert.equal(r.db.brands[0].brand_core.brandCore, initial.brand_core.brandCore);
@@ -196,6 +256,10 @@ async function runJourney(browser, language) {
     assert.equal(r.db.brands[0].brand_core._profileEvidence.fields.brandCore.evidence[0].excerpt, quote);
     assert.equal(r.db.brands[0].brand_core._profileEvidence.fields.brandCore.userEdited, true);
     assert.equal(r.db.brands[0].brand_core.personas.length, 0);
+    assert.deepEqual(await progress(), [2, 5]);
+    assert.equal(await chapterState('brand_foundation'), 'complete');
+    assert.equal(await card('brandCore').locator('.profile-builder-status').getAttribute('data-journey-state'), 'confirmed');
+    assert.equal(await card('mission').locator('.profile-builder-status').getAttribute('data-journey-state'), 'optional');
 
     await key('suggest-brandCore').click();
     await idle();
@@ -247,6 +311,7 @@ async function runJourney(browser, language) {
     assert.equal(crawls, 1);
 
     await key('builder-review').click();
+    if (!de) await journeyShot('review-and-continue', '.profile-builder-nav');
     await key('accept-all-enrichment').click();
     await confirm();
     assert.deepEqual(r.db.brands[0].brand_core.brandAssets.colors, ['#623db5']);
@@ -267,17 +332,30 @@ async function runJourney(browser, language) {
     await key('suggest-brandCore').click();
     await idle();
     assert.equal(processed.length, beforeStale);
+    assert.equal(await chapterState('review'), 'attention');
     await key('Reload latest Brand').click();
     await idle();
     await key('builder-brand_identity').click();
     assert(await key('accept-section-enrichment').isDisabled());
+    assert.equal(await chapterState('brand_identity'), 'attention');
+    assert.equal(await chapterState('review'), 'attention');
 
     await key('builder-brand_foundation').click();
     await card('brandCore').locator('[data-disclosure="builder-edit:brandCore"] > summary').click();
     await key('Brand description').fill(de ? 'Manuell bearbeitet.' : 'Manually edited after reload.');
+    await key('builder-voice_messaging').click();
+    await key('builder-brand_foundation').click();
+    assert.equal(await key('Brand description').inputValue(), de ? 'Manuell bearbeitet.' : 'Manually edited after reload.');
+    assert(await key('Brand description').isVisible(), 'a field with unsaved edits stays expanded on return');
     await key('builder-save-brandCore').click();
     await idle();
     assert.equal(r.db.brands[0].brand_core.brandCore, de ? 'Manuell bearbeitet.' : 'Manually edited after reload.');
+    assert.equal(await card('brandCore').locator('.profile-builder-status').getAttribute('data-journey-state'), 'saved');
+    assert.equal(await card('valueProposition').locator('.profile-builder-status').getAttribute('data-journey-state'), 'confirmed');
+    if (!de) {
+      await key('builder-edit-brandCore').click();
+      await journeyShot('foundation-mixed', '.profile-chapter-header');
+    }
     await key('builder-brand_identity').click();
     await key('builder-open-founder').click();
     assert(await page.locator('.profile-founder').evaluate(node => node.open));
@@ -305,10 +383,15 @@ async function runJourney(browser, language) {
     await open(f, language, { id: B, workspace_id: W });
     await key('builder-brand_identity').click();
     if (de) {
-      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
       await page.setViewportSize({ width: 375, height: 1000 });
+      await journeyShot('mobile-de');
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
       await page.locator('[data-section-title]').evaluate(node => node.scrollIntoView({ block: 'start' }));
       await shot('mobile-dark-de');
+    } else {
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+      await key('builder-brand_foundation').click();
+      await journeyShot('dark-mode', '.profile-builder-nav');
     }
     for (const width of [1280, 768, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -332,8 +415,14 @@ async function runViewer(browser) {
   } });
   try {
     await open(f, 'en');
+    const progress = f.page.locator('.profile-builder-nav progress');
+    assert.deepEqual(await progress.evaluate(bar => [bar.value, bar.max]), [5, 5]);
+    assert.equal(await f.page.locator('[data-profile-key="builder-review"] .profile-journey-state').getAttribute('data-journey-state'), 'reviewClear');
     await f.page.locator('[data-profile-key="builder-brand_foundation"]').click();
     assert(await f.page.locator('[data-builder-field="brandCore"]').textContent().then(value => value.includes(quote)));
+    for (const key of ['brandCore', 'valueProposition', 'mission', 'vision', 'values']) {
+      assert.equal(await f.page.locator(`[data-builder-field="${key}"] .profile-builder-status`).getAttribute('data-journey-state'), 'saved');
+    }
     assert.equal(await f.page.locator('.profile-builder-tools button, [data-profile-key^="suggest-"], [data-disclosure^="builder-edit:"], .profile-actions .fk-btn-primary').count(), 0);
   } finally {
     await f.close();
@@ -375,6 +464,7 @@ async function runNativeZoom() {
 
 (async () => {
   fs.mkdirSync(output, { recursive: true });
+  fs.mkdirSync(journeyOutput, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
   try {
     for (const language of ['en', 'de']) await runJourney(browser, language);
@@ -383,5 +473,5 @@ async function runNativeZoom() {
     await browser.close();
   }
   await runNativeZoom();
-  console.log('BW-47.2 browser PASS: guided EN/DE sections, scoped inference, saved evidence reuse, protected atomic review, permissions, editing/reload, snapshot isolation and responsive keyboard flow.');
+  console.log('BW-47.2/47.3 browser PASS: Brand Journey, authoritative field states, coaching, scoped inference, protected review, read-only access, editing/reload, snapshot isolation and responsive keyboard flow.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

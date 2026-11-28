@@ -3363,7 +3363,7 @@ function retainPendingBrandProfile() {
   if (profile.readOnly) { pendingBrandProfileData.delete(profile.brand.id); return; }
   const hasSuggestions = Object.keys(profile.enrichment?.fields || {}).length;
   if (profile.file || profile.candidate || profile.dnaDraft || profile.avatarDraft || profile.avatarDirection || Object.keys(profile.proposals).length
-      || hasSuggestions || profile.research || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
+      || hasSuggestions || profile.research || profile.discoveryDraft || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
     pendingBrandProfileData.set(profile.brand.id, { account: state.user, workspaceId: profile.brand.workspace_id, file: profile.file, fileData: profile.fileData,
       candidate: profile.candidate ? clonePlainObject(profile.candidate) : null, proposals: clonePlainObject(profile.proposals),
       proposalChoices: clonePlainObject(profile.proposalChoices), proposalErrors: clonePlainObject(profile.proposalErrors),
@@ -3372,6 +3372,7 @@ function retainPendingBrandProfile() {
       enrichment: hasSuggestions ? clonePlainObject(profile.enrichment) : null,
       enrichmentEdits: clonePlainObject(profile.enrichmentEdits), enrichmentEditErrors: clonePlainObject(profile.enrichmentEditErrors),
       research: profile.research ? clonePlainObject(profile.research) : null,
+      discoveryDraft: profile.discoveryDraft,
       laterFields: clonePlainObject(profile.laterFields), questionByField: clonePlainObject(profile.questionByField)
     });
   } else pendingBrandProfileData.delete(profile.brand.id);
