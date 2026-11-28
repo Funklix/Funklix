@@ -19,8 +19,23 @@ function prepare(r, populated = false) {
   const core = r.db.brands[0].brand_core;
   Object.assign(core, { brandCore: '', valueProposition: '', toneOfVoice: [], personas: [], customTiles: [],
     brandAssets: { domain: '', colors: [], typography: '', references: [] } });
-  if (populated) Object.assign(core, { brandCore: quote, valueProposition: 'Keep useful tools working.',
-    toneOfVoice: ['Patient and specific'], personas: [{ name: 'Workshop owner', note: 'Chooses the repair service.' }] });
+  if (populated) Object.assign(core, {
+    brandCore: quote,
+    valueProposition: 'Keep useful tools working.',
+    personas: [{ name: 'Workshop owner', note: 'Chooses the repair service.' }],
+    toneOfVoice: ['Patient and specific'],
+    messagingPillars: ['Repair locally and keep tools in use'],
+    contentGuidelines: ['Describe the repair process in everyday language'],
+    keywords: ['hand tool repair'],
+    dosAndDonts: { dos: ['Name the part being repaired'], donts: ['Promise an unverified turnaround'] },
+    brandVoiceExamples: { good: 'The handle can be replaced.', avoid: 'Your tool will be as good as new.' },
+    brandAssets: { domain: sourceUrl, colors: ['#623db5'], typography: 'Inter', references: [sourceUrl] },
+    customTiles: [
+      { id: 'km_mission_fixture', moduleType: 'mission', content: 'Keep workshop tools useful.', title: 'Mission' },
+      { id: 'km_vision_fixture', moduleType: 'vision', content: 'Make local repair widely available.', title: 'Vision' },
+      { id: 'km_values_fixture', moduleType: 'values', content: 'Be clear about what can be repaired.', title: 'Values' }
+    ]
+  });
 }
 
 async function open(f, language, target) {
@@ -140,6 +155,12 @@ async function runJourney(browser, language) {
     assert.equal(await chapterState('brand_identity'), 'optionalChapter');
     assert.equal(await chapterState('review'), 'reviewOpen');
     if (!de) await journeyShot('desktop-journey');
+    for (const step of ['review', 'brand_identity', 'voice_messaging', 'audience_offers', 'brand_foundation', 'discover']) {
+      await key('builder-'+step).click();
+      assert.equal(await key('builder-'+step).getAttribute('aria-current'), 'step');
+    }
+    assert.equal(requests.length, 0);
+    assert.equal(writes().length, 0);
     await shot('overview');
     await key('builder-continue').focus();
     await page.keyboard.press('Enter');
@@ -394,8 +415,14 @@ async function runViewer(browser) {
   } });
   try {
     await open(f, 'en');
+    const progress = f.page.locator('.profile-builder-nav progress');
+    assert.deepEqual(await progress.evaluate(bar => [bar.value, bar.max]), [5, 5]);
+    assert.equal(await f.page.locator('[data-profile-key="builder-review"] .profile-journey-state').getAttribute('data-journey-state'), 'reviewClear');
     await f.page.locator('[data-profile-key="builder-brand_foundation"]').click();
     assert(await f.page.locator('[data-builder-field="brandCore"]').textContent().then(value => value.includes(quote)));
+    for (const key of ['brandCore', 'valueProposition', 'mission', 'vision', 'values']) {
+      assert.equal(await f.page.locator(`[data-builder-field="${key}"] .profile-builder-status`).getAttribute('data-journey-state'), 'saved');
+    }
     assert.equal(await f.page.locator('.profile-builder-tools button, [data-profile-key^="suggest-"], [data-disclosure^="builder-edit:"], .profile-actions .fk-btn-primary').count(), 0);
   } finally {
     await f.close();

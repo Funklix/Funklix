@@ -1923,7 +1923,8 @@
           const attention=latest.excluded.filter(({key})=>enrichment.isReviewItem(s.enrichment.fields[key]));
           const available=reviewFields.filter(([,field])=>enrichment.isSuggestion(field)).length;
           const summary=section.querySelector('.profile-review-counts');
-          if(summary)summary.textContent=reviewFields.length+' '+t('Review items')+' · '+available+' '+t('Available suggestions')+' · '+latest.accepted.length+' '+t('Eligible for acceptance')+' · '+countLabel('Excluded from batch: {count}', attention.length);
+          const exclusions = step ? countLabel('Excluded from batch: {count}', attention.length) : attention.length+' '+t('Needs attention');
+          if(summary)summary.textContent=reviewFields.length+' '+t('Review items')+' · '+available+' '+t('Available suggestions')+' · '+latest.accepted.length+' '+t('Eligible for acceptance')+' · '+exclusions;
           const skipped=section.querySelector('.profile-review-skipped');
           if(skipped){skipped.hidden=!attention.length;skipped.replaceChildren();node('summary',t('Skipped suggestions')+' ('+attention.length+')',skipped);for(const item of attention)node('p',enrichmentLabel(item.key)+': '+t(item.reason),skipped);}
           const bulk=section.querySelector('[data-profile-key="accept-all-enrichment"]');
