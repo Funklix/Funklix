@@ -226,6 +226,7 @@ html[data-theme=dark] .guided-brand-profile .profile-header{background:radial-gr
 .guided-brand-profile .profile-review-counts{font-size:.875rem;margin:0 0 12px}
 .guided-brand-profile .profile-enrichment-proposal{grid-column:1/-1;padding:18px;display:grid;gap:10px}
 .guided-brand-profile .profile-enrichment-proposal :is(h4,p,ul){margin-block:0 6px}
+.guided-brand-profile .profile-values-proposal p{white-space:pre-line}
 .guided-brand-profile .profile-proposal-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;overflow-wrap:anywhere}
 .guided-brand-profile .profile-suggestion-kind{font-size:.8125rem;color:var(--fk-color-text-secondary)}
 .profile-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}

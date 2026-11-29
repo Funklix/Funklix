@@ -214,7 +214,7 @@
     let alive = true, flight = null;
     const pendingWrite = {};
     let pendingLogo = null;
-    let brainDraft = null;
+    let brainDraft = null, enrichmentController = null;
     const enrichmentTiles = new WeakMap();
     const initialStep = BUILDER.find(([id]) => id === options.initialBuilder);
     const state = {
@@ -227,7 +227,7 @@
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
       dnaDraftRevision: options.pendingData?.dnaDraftRevision, avatarDraftRevision: options.pendingData?.avatarDraftRevision,
-      personalityErrors: {},
+      personalityErrors: {}, enrichmentFeedback: {}, enrichmentField: null,
       readOnly: options.brand.access?.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(options.brand.access?.role)
     };
     function editableCore(core) {
@@ -300,22 +300,24 @@
       if (['invalid_url','unsupported_scheme','unsafe_destination','invalid_host','credentials_not_allowed','port_not_allowed'].includes(code)) return 'Enter a valid public HTTPS website, or continue with a brand description.';
       return fallback;
     }
-    function run(kind, operation) {
+    function run(kind, operation, field = null) {
       if (!current()) { state.message = 'Workspace or Brand context is no longer available.'; notify(); return Promise.resolve(false); }
       if (state.readOnly) return Promise.resolve(false);
       if (flight) return flight;
       if (state.syncRequired && kind !== 'Loading Brand Profile…') { state.message = 'Saved on the server. Reload saved Brand to synchronize.'; changed(); return Promise.resolve(false); }
       if (state.pending || state.returning) return Promise.resolve(false);
-      state.pending = kind; changed();
+      state.pending = kind; state.enrichmentField = field;
+      if (field) delete state.enrichmentFeedback[field];
+      changed();
       flight = (async () => {
         try { return await operation(); }
-        catch { if (current()) { if (kind === 'Analyzing website…') state.analysis = 'Analysis failed'; state.message = kind === 'Analyzing website…' ? 'Website analysis failed. Retry or continue manually.' : kind === 'Preparing enrichment draft…' ? 'The research request could not be completed. Your inputs are retained. Retry or continue manually.' : kind === 'Preparing Founder Story…' ? 'Founder Story could not be prepared. Your inputs are retained.' : kind === 'Uploading logo…' ? 'Logo upload failed. Your file is retained. Retry the upload.' : 'The save was not confirmed. Your inputs are retained. Retry safely.'; } return false; }
-        finally { flight = null; state.pending = ''; if (!current()) refreshContext(); changed(); }
+        catch { if (current()) { if (kind === 'Analyzing website…') state.analysis = 'Analysis failed'; state.message = kind === 'Analyzing website…' ? 'Website analysis failed. Retry or continue manually.' : kind === 'Preparing enrichment draft…' ? 'Suggestions could not be prepared. Try again or continue editing.' : kind === 'Preparing Founder Story…' ? 'Founder Story could not be prepared. Your inputs are retained.' : kind === 'Uploading logo…' ? 'Logo upload failed. Your file is retained. Retry the upload.' : 'The save was not confirmed. Your inputs are retained. Retry safely.'; if (field) state.enrichmentFeedback[field] = state.message; } return false; }
+        finally { flight = null; state.pending = ''; state.enrichmentField = null; if (!current()) refreshContext(); changed(); }
       })();
       return flight;
     }
-    async function jsonRequest(url, method, body) {
-      const response = await fetchImpl(url, { method, credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    async function jsonRequest(url, method, body, signal) {
+      const response = await fetchImpl(url, { ...(signal ? { signal } : {}), method, credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!current()) return null;
       const payload = await response.json().catch(() => null);
       if (!current()) return null;
@@ -469,81 +471,123 @@
     function enrichProfile(input = {}, { guided = false, discovery = false } = {}) {
       const sectionRequest = guided && !discovery;
       const failed = sectionRequest ? 'Suggestions could not be prepared. Try again or continue editing.' : 'The research request could not be completed. Your inputs are retained. Retry or continue manually.';
+      const action = input.action || 'draft';
+      const field = input.field;
       return run('Preparing enrichment draft…', async () => {
-        if (contentDirty()) { state.message = 'Save Brand Profile before enrichment.'; return false; }
+        function fail(message) {
+          if (field) state.enrichmentFeedback[field] = message;
+          state.message = message;
+          return false;
+        }
+        if (contentDirty()) return fail('Save Brand Profile before enrichment.');
         const revision = state.brand.revision;
-        const result = await jsonRequest('/api/enrich-brand-profile', 'POST', {
-          ...input, action: input.action || 'draft', brandId: state.brand.id, workspaceId: captured.workspaceId,
-          revision, language: options.language?.() || 'en'
-        });
-        state.enrichmentDiagnostics = result?.payload?.diagnostics || null;
+        const scoped = input.targetFields || (field ? [field] : Object.keys(enrichment.validators));
+        const previous = state.enrichment?.revision === revision ? state.enrichment : null;
+        const refining = guided && action === 'suggest' && (input.answers || []).some(entry => entry.answer.trim());
+        if (guided && action !== 'questions' && !refining && scoped.some(key => enrichment.isSuggestion(previous?.fields[key]))) {
+          return fail('Review or discard the current draft before generating again.');
+        }
+        const controller = new AbortController();
+        enrichmentController = controller;
+        let result;
+        try {
+          result = await jsonRequest('/api/enrich-brand-profile', 'POST', {
+            ...input, action, brandId: state.brand.id, workspaceId: captured.workspaceId,
+            revision, language: options.language?.() || 'en'
+          }, controller.signal);
+        } finally { enrichmentController = null; }
+        if (!current() || state.readOnly) return false;
+        const draft = result?.payload;
+        const diagnostics = draft?.diagnostics;
+        state.enrichmentDiagnostics = object(diagnostics) &&
+          (diagnostics.fieldIssues === undefined || Array.isArray(diagnostics.fieldIssues) && diagnostics.fieldIssues.every(object)) ? diagnostics : null;
         if (!result?.response.ok) {
           if (!sectionRequest) {
             state.analysis = 'Research unsuccessful';
-            state.research = result?.payload?.research || null;
+            state.research = draft?.research || null;
             state.discoveryDraft = false;
           }
-          state.message = result ? errorText(result.response, failed, result.payload) : failed;
-          return false;
+          return fail(result ? errorText(result.response, failed, draft) : failed);
         }
-        const draft = result.payload;
-        if (draft?.version !== enrichment.VERSION || draft.brandId !== state.brand.id || draft.revision !== revision || state.brand.revision !== revision) {
+        const questions = draft?.questions;
+        const responseValid = draft?.version === enrichment.VERSION && draft.brandId === state.brand.id &&
+          draft.revision === revision && state.brand.revision === revision &&
+          Array.isArray(questions) && questions.every(q => object(q) && scoped.includes(q.id) && typeof q.question === 'string') &&
+          object(draft.fields) && Object.entries(draft.fields).every(([key, proposal]) => {
+            if (!scoped.includes(key) || !object(proposal) || !Array.isArray(proposal.evidence) ||
+              !proposal.evidence.every(object) || proposal.qualityIssues !== undefined && !Array.isArray(proposal.qualityIssues)) return false;
+            try { return proposal.value === null || enrichment.valid(key, proposal.value); }
+            catch { return false; }
+          });
+        if (!responseValid || action === 'questions' && !questions.length) {
           if (!sectionRequest) state.analysis = 'Research unsuccessful';
-          state.message = 'The enrichment response could not be validated. Retry or continue manually.';
-          return false;
+          return fail('The enrichment response could not be validated. Retry or continue manually.');
         }
-        if (input.action === 'questions') {
-          const guide = { field: input.field, language: draft.language, items: clone(draft.questions || []), answers: state.questionByField[input.field]?.answers || {} };
-          if (guided) state.questionByField[input.field] = guide;
+        if (action === 'questions') {
+          const guide = { field, language: draft.language, items: clone(questions), answers: state.questionByField[field]?.answers || {} };
+          if (guided) state.questionByField[field] = guide;
           state.questions = guide;
           state.message = 'Questions are optional. Answer what you can.'; return true;
         }
-        if (input.domainUrl || !guided || discovery) {
-          state.research = draft.research || null;
-          state.analysis = draft.sourceIssue ? 'Website unavailable. Review the description-based draft.' : input.domainUrl ? 'Review website suggestions' : 'Not analyzed';
-        }
-        state.questions = null;
+        const incoming = Object.fromEntries(scoped.map(key => [key, draft.fields[key] ||
+          { classification: 'missing', outcome: 'no_value_generated', value: null, evidence: [] }]));
+        const useResearch = input.domainUrl || !guided || discovery;
+        const research = useResearch ? draft.research || null : state.research;
+        const fields = Object.values(incoming);
+        const preserved = refining && enrichment.isSuggestion(previous?.fields[field]) && !enrichment.isSuggestion(incoming[field]);
         if (guided) {
-          const previous = state.enrichment?.revision === revision ? state.enrichment : null;
-          if (!previous) {
-            state.enrichmentEdits = {};
-            state.enrichmentEditErrors = {};
-          }
           const fieldInputs = { ...previous?.fieldInputs };
           for (const key of Object.keys(previous?.fields || {})) {
             fieldInputs[key] ||= { origin: previous.origin, originId: previous.originId, input: previous.input };
           }
-          for (const key of Object.keys(draft.fields || {})) {
+          if (preserved) delete incoming[field];
+          for (const key of Object.keys(incoming)) {
             fieldInputs[key] = { origin: draft.origin, originId: draft.originId, input: draft.input };
-            delete state.enrichmentEdits[key];
-            delete state.enrichmentEditErrors[key];
-            delete state.laterFields[key];
           }
-          for (const item of draft.questions || []) {
-            const guide = state.questionByField[item.id];
-            if (!guide) state.questionByField[item.id] = { field: item.id, language: draft.language, items: [clone(item)], answers: {} };
+          const edits = previous ? { ...state.enrichmentEdits } : {};
+          const editErrors = previous ? { ...state.enrichmentEditErrors } : {};
+          const laterFields = { ...state.laterFields };
+          const guides = { ...state.questionByField };
+          for (const key of Object.keys(incoming)) {
+            delete edits[key];
+            delete editErrors[key];
+            delete laterFields[key];
           }
-          state.enrichment = { ...draft, research: state.research, fields: { ...previous?.fields, ...draft.fields }, fieldInputs };
+          for (const item of questions) {
+            guides[item.id] ||= { field: item.id, language: draft.language, items: [clone(item)], answers: {} };
+          }
+          state.enrichment = { ...draft, research, fields: { ...previous?.fields, ...incoming }, fieldInputs };
+          state.enrichmentEdits = edits;
+          state.enrichmentEditErrors = editErrors;
+          state.laterFields = laterFields;
+          state.questionByField = guides;
           if (discovery) {
-            state.discoveryDraft = Object.values(draft.fields || {}).some(enrichment.isSuggestion);
-            const next = BUILDER.find(([id]) => enrichment.sections[id]?.some(key => enrichment.isReviewItem(draft.fields?.[key])));
+            state.discoveryDraft = Object.values(incoming).some(enrichment.isSuggestion);
+            const next = BUILDER.find(([id]) => enrichment.sections[id]?.some(key => enrichment.isReviewItem(incoming[key])));
             state.builder = next?.[0] || 'brand_foundation';
             state.section = next?.[3] ?? 0;
           }
         } else {
-          state.enrichment = clone(draft);
+          state.enrichment = { ...draft, fields: incoming };
           state.enrichmentEdits = {};
           state.enrichmentEditErrors = {};
           state.builder = null;
           state.section = SECTIONS.indexOf('Review');
         }
-        const fields = Object.values(draft.fields || {});
-        if (draft.sourceIssue) state.message = 'Website unavailable. Review the description-based draft.';
-        else if (fields.some(enrichment.isReviewItem)) state.message = 'Review enrichment suggestions';
-        else if (fields.length === 1 && ['unchanged', 'no_improvement'].includes(enrichment.outcome(fields[0]))) state.message = enrichment.outcomeLabels[enrichment.outcome(fields[0])];
+        state.questions = null;
+        if (useResearch) {
+          state.research = research;
+          state.analysis = draft.sourceIssue ? 'Website unavailable. Review the description-based draft.' : input.domainUrl ? 'Review website suggestions' : 'Not analyzed';
+        }
+        if (preserved) {
+          state.enrichmentFeedback[field] = 'Your current draft is still available. AI could not prepare a suitable refinement.';
+          state.message = state.enrichmentFeedback[field];
+        } else if (draft.sourceIssue) state.message = 'Website unavailable. Review the description-based draft.';
+        else if (fields.some(enrichment.isSuggestion)) state.message = 'Review enrichment suggestions';
+        else if (fields.length === 1 && enrichment.outcomeLabels[enrichment.outcome(fields[0])]) state.message = enrichment.outcomeLabels[enrichment.outcome(fields[0])];
         else state.message = 'No suggestions are ready to accept. See the generation results.';
         return true;
-      });
+      }, field);
     }
     function editEnrichment(key, value) {
       if (!current() || state.readOnly || state.pending || !state.enrichment?.fields?.[key]) return false;
@@ -570,6 +614,7 @@
       return saveEnrichment(null, section);
     }
     function clearEnrichment() {
+      state.enrichmentFeedback = {};
       state.enrichment = null;
       state.enrichmentEdits = {};
       state.enrichmentEditErrors = {};
@@ -949,7 +994,7 @@
     return { state, current, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
       discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
       generateAvatar, acceptAvatar: () => acceptPersonality('avatar'), contentDirty,
-      subscribe(fn) { notify = fn; }, invalidate() { alive = false; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
+      subscribe(fn) { notify = fn; }, invalidate() { alive = false; enrichmentController?.abort(); brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
 
@@ -1026,8 +1071,10 @@
       invalid_classification:'Suggestion excluded: invalid classification.',
       invalid_evidence:'Unsupported citations were excluded; factual suggestions require valid evidence.',
       language_mismatch:'Suggestion withheld: output language differs. Edit manually or explicitly generate again.',
+      field_semantic_mismatch:'AI could not prepare content that fits this field. Try again or edit the field yourself.',
       field_purpose_review:'Suggestion withheld: review whether it serves this field.',
-      claim_grounding_review:'Suggestion withheld: a quantified claim needs supporting evidence.'
+      claim_grounding_review:'Suggestion withheld: a quantified claim needs supporting evidence.',
+      factual_claim_grounding_review:'Suggestion withheld: a factual claim needs supporting evidence.'
     };
     function sourceDetails(field,parent,key,label='View sources') {
       if (!field.evidence?.length) return;
@@ -1135,6 +1182,14 @@
       }
       void session.enrichProfile(input, transition);
     }
+    function fieldEnrichmentFeedback(key, parent) {
+      const message = s.pending && s.enrichmentField === key ? 'Preparing your suggestion…' : s.enrichmentFeedback[key];
+      if (message) {
+        const status = node('p', t(message), parent);
+        status.className = 'profile-field-result';
+        status.setAttribute('role', 'status');
+      }
+    }
     function fieldActions(key, parent) {
       const current = enrichmentCurrent(key);
       const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
@@ -1146,6 +1201,7 @@
         hasSavedValue ? (accepted && enrichment.sameValue(key, accepted.value, current.value) ? 'User-confirmed' : 'Saved') :
         s.laterFields[key] || record?.decision === 'postponed' ? 'Optional / complete later' : 'Empty';
       node('p', t(status), parent).className = 'profile-field-status';
+      fieldEnrichmentFeedback(key, parent);
       const result = s.enrichment?.fields?.[key];
       if (result) {
         const label = enrichment.isSuggestion(result) ? t(s.enrichment.revision===s.brand.revision?'AI suggestion available':'Proposal is stale') : outcomeLabel(result);
@@ -1411,8 +1467,17 @@
         }else node('p',t(current.available?'Empty':'Current value unavailable. Review modules in Advanced options.'),saved);
       }
       const value=Object.hasOwn(s.enrichmentEdits || {},key)?s.enrichmentEdits[key]:field.value;
-      const suggested=meaningful(field.value)&&!['unchanged','no_improvement','no_value_generated'].includes(result)?node('div','',comparison):null;
-      if(suggested){node('strong',t(suggestion?'Suggested value':'Generated draft'),suggested);readable(value,suggested);}
+      const suggested=meaningful(field.value)&&!['unchanged','no_improvement','no_value_generated','no_usable_evidence'].includes(result)&&
+        !field.qualityIssues?.includes('field_semantic_mismatch')?node('div','',comparison):null;
+      if(suggested){
+        if(key==='values')suggested.className='profile-values-proposal';
+        node('strong',t(suggestion?'Suggested value':'Generated draft'),suggested);readable(value,suggested);
+      }
+      if (result === 'no_value_generated' || result === 'no_usable_evidence') {
+        const question = s.questionByField[key]?.items[0]?.question;
+        node('p', t(question || 'Add more context or fill in the field yourself.'), proposal);
+      }
+      if (suggestion && field.classification === 'ai_interpretation') node('p', t('AI interpretation'), proposal).className = 'profile-field-status';
       sourceDetails(field,proposal,key);
       for(const issue of field.qualityIssues || [])if(diagnosticLabels[issue])node('p',t(diagnosticLabels[issue]),proposal);
       for(const issue of s.enrichmentDiagnostics?.fieldIssues || [])if(result==='invalid_field'&&issue.fieldKey===key&&diagnosticLabels[issue.category])node('p',t(diagnosticLabels[issue.category]),proposal);
@@ -1680,7 +1745,7 @@
     function renderBuilderFields(step, section, model) {
       const toolbar = node('div', '', section);
       toolbar.className = 'profile-builder-tools';
-      if (s.pending === 'Preparing enrichment draft…') {
+      if (s.pending === 'Preparing enrichment draft…' && !s.enrichmentField) {
         const progress = node('p', t(s.pending), toolbar);
         progress.setAttribute('role', 'status');
       }
@@ -1771,7 +1836,8 @@
           fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
           button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
         }
-        if (field && (enrichment.isReviewItem(field) || activeDraft && ['unchanged','no_improvement','invalid_field'].includes(enrichment.outcome(field)))) {
+        fieldEnrichmentFeedback(key, card);
+        if (field && (enrichment.isReviewItem(field) || activeDraft)) {
           renderDraftField([key,field], card, true, plan, refreshEligibility, true);
         }
         if (enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
@@ -1795,8 +1861,13 @@
         const scope = { section: step, targetFields: [key] };
         const canImprove = enrichment.improvementValue(key, current.value) !== null;
         const pendingSuggestion = enrichment.isSuggestion(activeDraft?.fields[key]);
-        if (!pendingSuggestion) button(canImprove ? 'Improve with AI' : 'Suggest with AI', actions, () => {
-          void session.enrichProfile({ ...scope, action: 'suggest', field: key, ...(canImprove ? { intent: 'improve' } : {}) }, { guided: true });
+        if (pendingSuggestion) node('p', t('Review the current draft before requesting a replacement.'), card);
+        const outcome = activeDraft?.fields[key] && enrichment.outcome(activeDraft.fields[key]);
+        const needsRetry = !!s.enrichmentFeedback[key] || ['quality_withheld', 'invalid_field'].includes(outcome);
+        if (!pendingSuggestion) button(needsRetry ? 'Try AI again' : canImprove ? 'Improve with AI' : 'Suggest with AI', actions, () => {
+          const answers = needsRetry && (s.questionByField[key]?.answers || {});
+          const input = answers ? Object.entries(answers).filter(([, answer]) => answer.trim()).map(([id, answer]) => ({ id, answer })) : [];
+          void session.enrichProfile({ ...scope, action: 'suggest', field: key, ...(canImprove ? { intent: 'improve' } : {}), ...(input.length ? { answers: input } : {}) }, { guided: true });
         }, 'suggest-'+key);
         const label = pendingSuggestion ? 'Refine with AI' : 'Help me figure it out';
         button(label, actions, () => {
@@ -2487,8 +2558,21 @@
         if (!s.pending) lastFocusKey = null;
       } else if (focusedTitle) title.focus({ preventScroll: true });
     }
-    session.subscribe(render); render();
-    return { ...session, render, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
+    function renderSafely() {
+      try { render(); }
+      catch {
+        const feedback = container.querySelector('[data-profile-render-error]') || node('div', '', container);
+        feedback.dataset.profileRenderError = '';
+        feedback.className = 'profile-feedback';
+        feedback.setAttribute('role', 'alert');
+        feedback.textContent = t('The view could not be updated. Your inputs are retained.');
+        announcement.textContent = '';
+        container.prepend(feedback);
+        if (!s.pending) button('Try showing the profile again', feedback, renderSafely);
+      }
+    }
+    session.subscribe(renderSafely); renderSafely();
+    return { ...session, render: renderSafely, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
   }
   function leaveDialog({ document: doc = root.document, language, save, proceed }) {
     const existing = doc.getElementById('brand-leave-dialog');

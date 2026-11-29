@@ -34,26 +34,35 @@ function createHandler(deps={}){return async(req,res)=>{
  const diagnostics={requestId,stage:'authorization',websiteEvidenceSent:false,modelResponseReceived:false,fieldIssues:[]};
  res.setHeader('X-Request-ID',requestId);
  res.setHeader('Cache-Control','private, no-store');
- if(req.method!=='POST')return res.status(405).json({code:'METHOD_NOT_ALLOWED'});
- const user=(deps.getSessionUser||getSessionUser)(req);if(!user?.email)return res.status(401).json({code:'AUTHENTICATION_REQUIRED'});
+ const record=(code,metadata)=>{try{(deps.logDiagnostic||((event)=>console.info('brand_enrichment',JSON.stringify(event))))({requestId,code,...metadata});}catch{ /* Diagnostics never interrupt a draft. */ }};
+ if(req.method!=='POST'){record('ERROR_RETURNED',{category:'METHOD_NOT_ALLOWED'});return res.status(405).json({code:'METHOD_NOT_ALLOWED'});}
+ const user=(deps.getSessionUser||getSessionUser)(req);
+ if(!user?.email){record('ERROR_RETURNED',{category:'AUTHENTICATION_REQUIRED'});return res.status(401).json({code:'AUTHENTICATION_REQUIRED'});}
  const controller=new AbortController(),cancel=()=>controller.abort();req.once?.('aborted',cancel);res.once?.('close',cancel);
  let authorized=false;
- const record=(code,metadata)=>{try{(deps.logDiagnostic||((event)=>console.info('brand_enrichment',JSON.stringify(event))))({requestId,code,...metadata});}catch{ /* Diagnostics never interrupt a draft. */ }};
+ const checkAccess=()=> (deps.authorize||authorize)(req.body,user);
  try{
    if(Buffer.byteLength(JSON.stringify(req.body||{}))>1024*1024)throw failure('INPUT_TOO_LARGE',413);
-   const brand=await(deps.authorize||authorize)(req.body,user);
+   const brand=await checkAccess();
    authorized=true;
-   const draft=await enrich(brand,req.body,{...deps,diagnostics,signal:controller.signal});
-   await(deps.authorize||authorize)(req.body,user);
+   record('REQUEST_ACCEPTED');
+   const draft=await enrich(brand,req.body,{...deps,diagnostics,signal:controller.signal,recordStage:record,authorizeRepair:checkAccess});
+   await checkAccess();
+   if(controller.signal.aborted)throw failure('REQUEST_CANCELLED',499);
+   const counts={};
+   for(const field of Object.values(draft.fields))counts[field.outcome]=(counts[field.outcome]||0)+1;
+   const {suggestion,...withheld}=counts;
+   if(suggestion)record('PROPOSAL_DELIVERED',{count:suggestion});
+   if(Object.keys(withheld).length)record('PROPOSAL_WITHHELD',{outcomes:withheld});
    record('DRAFT_READY',diagnostics);
    return res.status(200).json(draft);
  }catch(error){
    let research;
-   if(authorized){try{await(deps.authorize||authorize)(req.body,user);research=error.research;}catch(accessError){error=accessError;authorized=false;}}
+   if(authorized){try{await checkAccess();research=error.research;}catch(accessError){error=accessError;authorized=false;}}
    const code=Object.hasOwn(FAILURE_STATUS,error.code)?error.code:'ENRICHMENT_FAILED';
    const status=FAILURE_STATUS[code];
    const metadata=authorized?{...diagnostics,validationCategory:code}:{requestId};
-   record(code,metadata);
+   record('ERROR_RETURNED',{category:code,...metadata});
    return res.status(status).json({code,diagnostics:metadata,...(research?{research}:{})});
  }
  finally{req.off?.('aborted',cancel);res.off?.('close',cancel);}
