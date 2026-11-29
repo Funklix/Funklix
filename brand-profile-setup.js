@@ -2115,7 +2115,7 @@
     }
     function render() {
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
-      const focusedTitle = doc.activeElement?.hasAttribute('data-section-title') && container.contains(doc.activeElement);
+      const focusedTitle = doc.activeElement && container.querySelector('[data-section-title]') === doc.activeElement;
       if (focused) lastFocusKey = focused;
       const expanded = hasRendered ? new Map([...container.querySelectorAll('details[data-disclosure]')].map(n => [n.dataset.disclosure, n.open])) : new Map();
       hasRendered = true;
