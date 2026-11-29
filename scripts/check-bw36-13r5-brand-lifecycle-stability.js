@@ -121,7 +121,8 @@ async function browserJourney() {
     const clickKey = key => page.locator(`[data-profile-key="${key}"]`).click();
     const ready = async () => {
       await page.waitForFunction(()=>!!brandProfileController&&canonicalBrandDetail.status==='ready');
-      if (await page.locator('.profile-builder-active').count()) await openFullBrandProfile(page);
+      if (await page.locator('.profile-creation-active').count()) await clickKey('creation-full-profile');
+      else if (await page.locator('.profile-builder-active').count()) await openFullBrandProfile(page);
     };
     await context(); await page.locator('#brand-core-nav-btn').click(); await ready();
     await page.locator('[data-profile-key="Website"]').fill('https://example.test/'); await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website');
@@ -188,6 +189,7 @@ async function browserJourney() {
     await page.waitForFunction(()=>state.activeView==='home');assert.equal(r.db.brands[0].brand_core.brandCore,'Retain complete draft');
     // Sidebar create timeout: the first server response is deliberately lost, retry has the same ID.
     await page.locator('#workspace-brand-manage').click();await page.getByRole('menuitem',{name:'Create Brand',exact:true}).click();
+    await page.locator('#brand-create-dialog').getByRole('button', { name: 'I don’t have a website' }).click();
     await page.locator('#brand-create-dialog input').fill('Sidebar Brand');dropCreationResponse=true;
     const count=r.db.brands.length;await page.locator('#brand-create-dialog button[type=submit]').click();await page.locator('#brand-create-dialog button[type=submit]').waitFor({state:'visible'});
     await page.waitForFunction(()=>!document.querySelector('#brand-create-dialog input').disabled&&document.querySelector('#brand-create-dialog [role=status]').textContent.length>0);

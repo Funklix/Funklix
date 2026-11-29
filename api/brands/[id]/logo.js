@@ -37,6 +37,16 @@ module.exports=async function handler(req,res){
     const result=await client.query(`SELECT b.id,b.workspace_id,b.revision,b.logo_object_path,b.logo_source,b.logo_revision,CASE WHEN lower(b.owner_email)=$2 THEN 'owner' ELSE bm.role END role FROM brands b LEFT JOIN brand_members bm ON bm.brand_id=b.id AND bm.email=$2 WHERE b.id=$1`,[brandId,user.email.trim().toLowerCase()]);const row=result.rows[0];
     if(!row||!['owner','admin','editor'].includes(row.role)){await client.query('ROLLBACK');return failure(res,403,'PERMISSION_DENIED');}
     if(input.workspace_id){const member=await client.query(`SELECT 1 FROM workspace_memberships WHERE workspace_id=$1 AND identity_id=(SELECT id FROM app_identities WHERE canonical_email=$2 AND status='active') AND status='accepted'`,[input.workspace_id,user.email.trim().toLowerCase()]);if(row.workspace_id!==input.workspace_id||!member.rowCount){await client.query('ROLLBACK');return failure(res,403,'PERMISSION_DENIED');}}
+    const discoveryId = req.headers?.['x-brand-discovery'];
+    const discovery = isBrandId(discoveryId) ? require('../../_brand-discovery') : null;
+    if (discovery && input.action === 'discover') {
+      const current = await discovery.read(client, row);
+      if (!current || current.id !== discoveryId || current.stale || current.domain !== input.website ||
+          current.candidate?.candidate_url !== input.candidate_url || current.candidate?.image_sha256 !== input.image_sha256) {
+        await client.query('ROLLBACK');
+        return failure(res,409,'CANDIDATE_CHANGED');
+      }
+    }
     const revision=normalizeLogoRevision(row.logo_revision);
     if(revision!==input.expected_revision){await client.query('ROLLBACK');return failure(res,409,'STALE_UPDATE');}
     if(revision===Number.MAX_SAFE_INTEGER)throw new Error('INVALID_LOGO_REVISION');
@@ -66,6 +76,15 @@ module.exports=async function handler(req,res){
     const command={contract:'canonical-brand-write/v1',operation:'logo',workspace_id:input.workspace_id,expected_revision:String(row.revision),expected_logo_revision:revision,mutation_id:mutationId,input_digest:inputDigest,metadata:{logo_object_path:pendingPath,...expectedMetadata}};
     updated=await lifecycle({client,email:user.email.trim().toLowerCase(),brandId,command});
     if(!updated.brand)throw new Error('METADATA_UPDATE_FAILED');
+    if (discovery) {
+      const recorded = await discovery.review(client, row, discoveryId, {
+        logo: input.action === 'remove' ? null : 'accepted', logoRevision: revision + 1
+      });
+      if (!recorded && input.action === 'discover') {
+        await client.query('ROLLBACK');
+        return failure(res,409,'CANDIDATE_CHANGED');
+      }
+    }
     stage='metadata_readback';
     const saved=(await client.query(`SELECT id,${LOGO_COLUMNS} FROM brands WHERE id=$1`,[brandId])).rows[0];
     const representation=projectLogo(saved);

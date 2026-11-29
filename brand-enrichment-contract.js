@@ -10,6 +10,7 @@
     brandVoiceExamples:v=>object(v)&&Object.keys(v).every(k=>['good','avoid'].includes(k))&&text(v.good)&&text(v.avoid),
     brandAssets:v=>object(v)&&Object.keys(v).every(k=>['colors','typography','references'].includes(k))&&Object.entries(v).every(([k,x])=>k==='typography'?text(x,5000):list(x)),
     mission:text,vision:text,values:text};
+  const onboardingFields=Object.freeze(['brandCore','valueProposition','mission','vision','values','personas','toneOfVoice','messagingPillars']);
   const modules=['mission','vision','values'];
   // Generation scopes only: specialized Founder/DNA owners are never targets.
   const sections=Object.freeze({
@@ -137,5 +138,5 @@
     }
     return {core:next,accepted,excluded};
   }
-  return Object.freeze({VERSION,KEY,modules,sections,validators,valid,target,publicCore,url,outcome,outcomeLabels,isSuggestion,isReviewItem,sameValue,improvementValue,compatibleTarget,acceptedRecord,adopt,plan});
+  return Object.freeze({VERSION,KEY,onboardingFields,modules,sections,validators,valid,target,publicCore,url,outcome,outcomeLabels,isSuggestion,isReviewItem,sameValue,improvementValue,compatibleTarget,acceptedRecord,adopt,plan});
 });

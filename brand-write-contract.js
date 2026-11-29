@@ -90,7 +90,7 @@
       || object(c.expected.value) || /(?:approved|status|type|image|url|asset|logo)/i.test(c.path);
   }
   // The pending holder belongs to one captured account/Brand/Workspace session.
-  async function submit({ fetchImpl, brandId, command, pending, current = () => true, requireReview = false, confirmReview = globalThis.confirm?.bind(globalThis) }) {
+  async function submit({ fetchImpl, brandId, command, pending, current = () => true, requireReview = false, discoveryId, confirmReview = globalThis.confirm?.bind(globalThis) }) {
     const signature = stable(command);
     if (pending?.command && stable({ ...pending.command, mutation_id: command.mutation_id }) === signature) command = pending.command;
     else if (pending) { pending.command = command; pending.token = null; }
@@ -106,13 +106,13 @@
       token = preview.review_token; if (pending) pending.token = token;
     }
     if (!current()) throw new Error('CONTEXT_CHANGED');
-    const response = await fetchImpl(`/api/brands/${brandId}`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Brand-Review': token } : {}) }, body: JSON.stringify(command) });
+    const response = await fetchImpl(`/api/brands/${brandId}`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Brand-Review': token } : {}), ...(discoveryId ? { 'X-Brand-Discovery': discoveryId } : {}) }, body: JSON.stringify(command) });
     const payload = await response.json().catch(() => null);
     if (!response.ok && payload?.code === 'INVALID_REVIEW' && pending) pending.token = null;
     if (response.ok && pending) { pending.command = null; pending.token = null; }
     return { response, payload };
   }
-  async function submitLogo({fetchImpl,brandId,input,current=()=>true,confirmReview=globalThis.confirm?.bind(globalThis)}) {
+  async function submitLogo({fetchImpl,brandId,input,discoveryId,current=()=>true,confirmReview=globalThis.confirm?.bind(globalThis)}) {
     let token;
     const preview=await fetchImpl(`/api/brands/${brandId}/write-preview`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     const payload=await preview.json();
@@ -129,7 +129,7 @@
       token=payload.review_token;
     }
     if(!current())throw new Error('CONTEXT_CHANGED');
-    const response=await fetchImpl(`/api/brands/${brandId}/logo`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token?{'X-Brand-Review':token}:{})},body:JSON.stringify(input)});
+    const response=await fetchImpl(`/api/brands/${brandId}/logo`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token?{'X-Brand-Review':token}:{}),...(discoveryId?{'X-Brand-Discovery':discoveryId}:{})},body:JSON.stringify(input)});
     return {response,payload:await response.json().catch(()=>null)};
   }
   return { CONTRACT, UUID, object, equal, empty, stable, parts, diff, normalize, command, apply, destructive, submit, submitLogo };

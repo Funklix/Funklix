@@ -2,6 +2,8 @@
 const {getSessionUser}=require('./_auth-session');
 const {enrich,failure}=require('./_brand-enrichment');
 const {randomUUID}=require('crypto');
+const discovery=require('./_brand-discovery');
+const {validateWebsiteUrl}=require('./_website-url-policy');
 // Only existing, fixed retrieval outcomes cross the public error boundary.
 const RETRIEVAL_STATUS={invalid_url:400,unsupported_scheme:400,credentials_not_allowed:400,invalid_host:400,port_not_allowed:400,unsafe_destination:400,
  dns_failed:502,http_error:502,retrieval_failed:502,timeout:504,request_cancelled:499,empty_content:422,robots_disallowed:422,
@@ -39,14 +41,45 @@ function createHandler(deps={}){return async(req,res)=>{
  const user=(deps.getSessionUser||getSessionUser)(req);
  if(!user?.email){record('ERROR_RETURNED',{category:'AUTHENTICATION_REQUIRED'});return res.status(401).json({code:'AUTHENTICATION_REQUIRED'});}
  const controller=new AbortController(),cancel=()=>controller.abort();req.once?.('aborted',cancel);res.once?.('close',cancel);
- let authorized=false;
+ let authorized=false, brand, identity, candidate, domain, retrieved;
+ const onboarding=req.body?.discovery==='website-first';
+ const startedAt=new Date();
+ const persist=async (draft, research, issue, replace)=>{
+   const project=discovery.projectRecord({draft,research,identity:identity||null,candidate,domain:domain||'',issue});
+   try {
+     return await (deps.saveDiscovery||discovery.save)(require('./_brands-storage').pool,brand,requestId,startedAt,project,replace);
+   } catch (error) {
+     if(error.code==='TENDRA_WRITE_MAINTENANCE')throw error;
+     record('DISCOVERY_STORE_UNAVAILABLE');
+     return null;
+   }
+ };
  const checkAccess=()=> (deps.authorize||authorize)(req.body,user);
  try{
    if(Buffer.byteLength(JSON.stringify(req.body||{}))>1024*1024)throw failure('INPUT_TOO_LARGE',413);
-   const brand=await checkAccess();
+   brand=await checkAccess();
    authorized=true;
    record('REQUEST_ACCEPTED');
-   const draft=await enrich(brand,req.body,{...deps,diagnostics,signal:controller.signal,recordStage:record,authorizeRepair:checkAccess});
+   let input=req.body, onWebsiteResearch;
+   if(onboarding){
+     if(input.action!=='draft'||input.field||input.section||input.targetFields||input.answers||input.intent||input.description?.length>4000)throw failure('INVALID_INPUT');
+     if(input.domainUrl!==undefined){
+       if(typeof input.domainUrl!=='string')throw failure('INVALID_INPUT');
+       const site=validateWebsiteUrl(input.domainUrl);
+       site.search='';site.hash='';
+       domain=site.href;
+       input={...input,domainUrl:domain};
+       onWebsiteResearch=async ({research,website})=>{
+         retrieved=research;
+         identity=discovery.observation(website,research);
+         if(!website||controller.signal.aborted)return;
+         try {
+           candidate=await discovery.previewLogo(website.source.url,{website,signal:controller.signal,retrievePublicImage:deps.retrievePublicImage});
+         } catch { /* Candidate failure leaves website findings usable. */ }
+       };
+     }
+   }
+   const draft=await enrich(brand,input,{...deps,diagnostics,signal:controller.signal,recordStage:record,authorizeRepair:checkAccess,onWebsiteResearch});
    await checkAccess();
    if(controller.signal.aborted)throw failure('REQUEST_CANCELLED',499);
    const counts={};
@@ -55,15 +88,34 @@ function createHandler(deps={}){return async(req,res)=>{
    if(suggestion)record('PROPOSAL_DELIVERED',{count:suggestion});
    if(Object.keys(withheld).length)record('PROPOSAL_WITHHELD',{outcomes:withheld});
    record('DRAFT_READY',diagnostics);
+   if(onboarding){
+     const saved=await persist(draft,draft.research,draft.sourceIssue,true);
+     await checkAccess();
+     if(controller.signal.aborted)throw failure('REQUEST_CANCELLED',499);
+     draft.discovery={id:saved?.id||null,revision:input.revision,domain:domain||'',identity:identity||null,
+       candidate:candidate||null,review:{},researchedAt:saved?.researchedAt||null,issue:draft.sourceIssue||null};
+     draft.research=discovery.projectResearch(draft.research);
+   }
    return res.status(200).json(draft);
  }catch(error){
    let research;
    if(authorized){try{await checkAccess();research=error.research;}catch(accessError){error=accessError;authorized=false;}}
+   let discoveryResult;
+   if(authorized&&onboarding&&!controller.signal.aborted&&(research||retrieved)&&error.code!=='TENDRA_WRITE_MAINTENANCE'){
+     research=research||retrieved;
+     const saved=await persist(null,research,error.code,false);
+     try {
+       await checkAccess();
+       if(!controller.signal.aborted)discoveryResult={id:saved?.id||null,revision:req.body.revision,domain:domain||'',
+         identity:identity||null,candidate:candidate||null,review:{},issue:error.code};
+     } catch(accessError){error=accessError;authorized=false;research=undefined;}
+     research=discovery.projectResearch(research);
+   }
    const code=Object.hasOwn(FAILURE_STATUS,error.code)?error.code:'ENRICHMENT_FAILED';
    const status=FAILURE_STATUS[code];
    const metadata=authorized?{...diagnostics,validationCategory:code}:{requestId};
    record('ERROR_RETURNED',{category:code,...metadata});
-   return res.status(status).json({code,diagnostics:metadata,...(research?{research}:{})});
+   return res.status(status).json({code,diagnostics:metadata,...(research?{research}:{}),...(discoveryResult?{discovery:discoveryResult}:{})});
  }
  finally{req.off?.('aborted',cancel);res.off?.('close',cancel);}
 };}

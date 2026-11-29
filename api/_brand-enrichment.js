@@ -71,6 +71,7 @@ async function prepare(brand,input,deps){
    if(!(description.trim()||(input.answers||[]).some(a=>a.answer.trim()))||!['http_error','robots_disallowed','dns_failed','timeout','empty_content','retrieval_failed','unsupported_content_type','unsupported_encoding','invalid_encoding','response_too_large','decompressed_too_large','parse_limit','too_many_redirects','redirect_loop','invalid_redirect'].includes(error.code))throw error;
    base.sourceIssue=error.code;result={research:error.research||{selectedEvidence:[],sources:[],state:'partial'}};
  }research=result.research;
+   await deps.onWebsiteResearch?.(result);
    sources=research.selectedEvidence.map(e=>{const source=research.sources.find(s=>s.id===e.sourceId);return {...e,url:c.url(e.url),originalUrl:c.url(source?.url),retrievedAt:source?.retrievedAt||null,contentHash:source?.contentHash||null,classification:'website_supported',sourceClassification:source?.evidenceKind||'website',origin:'brand-domain-research/v1'};});}
  const answers=(input.answers||[]).filter(a=>a.answer.trim());
  if(description.trim()||answers.length)sources.push({sourceId:'user',classification:'user_provided',origin:'explicit_user_input',excerpt:[description,...answers.map(a=>a.answer)].join('\n')});

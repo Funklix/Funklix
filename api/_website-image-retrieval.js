@@ -21,10 +21,11 @@ async function retrievePublicImage(input, options = {}) {
   let url = validateWebsiteUrl(input);
   const visited = new Set();
   for (let redirects = 0; ; redirects += 1) {
+    options.signal?.throwIfAborted();
     if (visited.has(url.href)) throw new WebsiteRetrievalError('redirect_loop', 'The image redirect loop could not be followed.');
     visited.add(url.href);
     const addresses = await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, ''), options.lookup);
-    const response = await requestOnce(url, addresses, { requestImpl: options.requestImpl });
+    const response = await requestOnce(url, addresses, { requestImpl: options.requestImpl, signal: options.signal });
     const status = Number(response.statusCode || 0);
     if ([301, 302, 303, 307, 308].includes(status)) {
       response.destroy();

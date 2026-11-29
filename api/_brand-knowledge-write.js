@@ -45,7 +45,7 @@ function mapError(e) {
   if (/^(INVALID_|OVERLAPPING_|SERVER_OWNED_|PATH_TYPE_|AVATAR_DEPENDENCY_|FILL_ONLY_|REVISION_RANGE_|BRAND_ID_REUSE_)/.test(code)) return error(code, 422);
   return error('BRAND_PROTECTION_UNAVAILABLE', 503);
 }
-async function write({ db, user, brandId, input, token, preview = false }) {
+async function write({ db, user, brandId, input, token, discoveryId, preview = false }) {
   const email = user?.email?.trim().toLowerCase();
   if (!email) throw error('AUTHENTICATION_REQUIRED', 401);
   let command;
@@ -68,6 +68,9 @@ async function write({ db, user, brandId, input, token, preview = false }) {
     }
     const result = (await client.query('SELECT brand_knowledge_private.write_brand($1,$2::uuid,$3::jsonb,$4::jsonb,$5) AS outcome', [email, brandId, JSON.stringify(command), review && JSON.stringify(review), preview])).rows[0]?.outcome;
     if (!result) throw error('BRAND_PROTECTION_UNAVAILABLE', 503);
+    if (!preview && review && !result.replay && result.brand && contract.UUID.test(discoveryId || '')) {
+      await require('./_brand-discovery').advance(client, result.brand, command, discoveryId);
+    }
     await client.query('COMMIT');
     if (preview) return { contract: contract.CONTRACT, changes: command.changes, requires_review: result.requires_review, review_token: signReview(proof(email, brandId, command)), expires_in: 300 };
     return result;
