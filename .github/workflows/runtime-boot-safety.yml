@@ -474,7 +474,7 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${executablePath}\n`);
           })().catch(error => { console.error(error); process.exitCode = 1; });
           JS
-      - name: Check BW-47.2 and BW-47.3 Brand Journey (mocked inference)
+      - name: Check BW-47.2–47.4 Brand Journey (mocked inference)
         run: node scripts/check-bw47-2-guided-brand-builder-browser.js
       - name: Preserve BW-47.2 Guided Brand Builder screenshots
         if: always()
@@ -489,6 +489,13 @@ jobs:
         with:
           name: bw47-3-brand-journey-postgres-${{ matrix.postgres }}
           path: work/bw47-3/screenshots/
+          if-no-files-found: ignore
+      - name: Preserve BW-47.4 Brand Journey screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw47-4-bring-brand-to-life-postgres-${{ matrix.postgres }}
+          path: work/bw47-4/screenshots/
           if-no-files-found: ignore
       - name: Check BW-43 Insights scores, existing actions, themes and responsive layout
         run: npm run check:bw43

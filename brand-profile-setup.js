@@ -16,7 +16,9 @@
     ['brand_foundation', 'Foundation', 'Define what you do, why it matters and what guides you.', 0],
     ['audience_offers', 'Audience & Offers', 'Clarify who you serve and what you offer them.', 2],
     ['voice_messaging', 'Voice & Messaging', 'Shape how your brand sounds and what it says.', 3],
-    ['brand_identity', 'Brand Identity', 'Shape your visual identity and explore your brand story.', 5],
+    ['brand_identity', 'Brand Identity', 'Shape the visual details people recognize as yours.', 5],
+    ['brand_dna', 'Brand DNA', 'Explore the character, values and motivations that shape your brand.', 1],
+    ['brand_avatar', 'Brand Avatar', 'Give your brand’s personality a face and bring it into your team’s world.', 6],
     ['review', 'Review & Continue', 'Review drafts or continue with what you have saved.', 10]
   ];
   const FIELD_HELP = {
@@ -65,7 +67,22 @@
     explore: ['○', 'Ready to explore'], optionalChapter: ['–', 'Optional chapter'], optionalSaved: ['●', 'Saved'],
     research: ['✓', 'Website excerpts processed'], researchFailed: ['!', 'Research needs attention'],
     researchPending: ['◇', 'Discovery draft prepared'], researchSaved: ['✓', 'Website evidence saved'], reviewClear: ['✓', 'No open reviews'],
-    reviewOpen: ['○', 'Ready when you are']
+    reviewOpen: ['○', 'Ready when you are'], approved: ['✓', 'Approved'],
+    dnaReady: ['○', 'Ready to discover'], avatarReady: ['○', 'Ready to create'],
+    avatarBlocked: ['○', 'Requires approved Brand DNA']
+  };
+  const ARCHETYPE_MEANINGS = {
+    Explorer: 'Seeks freedom and new possibilities.', Sage: 'Seeks understanding and shares what it learns.',
+    Hero: 'Meets challenges with courage and determination.', Ruler: 'Creates order and sets direction.',
+    Magician: 'Imagines what could change and makes it possible.', Caregiver: 'Supports and protects others.',
+    Creator: 'Turns original ideas into something tangible.', Everyman: 'Finds common ground and builds belonging.',
+    Jester: 'Uses humor and play to connect.', Innocent: 'Looks for simplicity and possibility.',
+    Rebel: 'Questions conventions and pushes for change.', Lover: 'Values connection, beauty and appreciation.'
+  };
+  const DNA_FIELDS = {
+    primaryArchetype: 'Primary archetype', secondaryArchetype: 'Secondary archetype', personality: 'Brand personality',
+    positioning: 'Positioning', reasoning: 'Reasoning', recommendedVoice: 'Recommended voice',
+    recommendedVisualDirection: 'Recommended visual direction'
   };
   const FIELDS = Object.freeze({
     brandAssets: ['Brand Basics', 'Brand assets', 'assets'],
@@ -96,19 +113,33 @@
     if (Array.isArray(value)) return value.some(confirmedValue);
     return object(value) && Object.entries(value).some(([key, item]) => !['userApproved', 'revision', 'source', 'prompt'].includes(key) && confirmedValue(item));
   }
+  function hasAvatarImage(avatar) {
+    return typeof avatar?.imageUrl === 'string' && /^(https:\/\/|\/(?!\/))/.test(avatar.imageUrl);
+  }
   function acceptedAvatar(brand) {
     const dna = brand?.brand_core?.brandDNA, avatar = dna?.avatar;
-    return dna?.userApproved === true && avatar?.userApproved === true && typeof avatar.imageUrl === 'string'
-      && /^(https:\/\/|\/(?!\/))/.test(avatar.imageUrl) ? avatar : null;
+    return dna?.userApproved === true && avatar?.userApproved === true && hasAvatarImage(avatar) ? avatar : null;
   }
+  function hasOfficialLogo(brand) {
+    return brand?.logo_url === `/api/brands/${brand?.id}/logo?revision=${brand?.logo_revision}`
+      && Number.isSafeInteger(brand?.logo_revision) && brand.logo_revision > 0;
+  }
+  function avatarCanGenerate(dna) {
+    return dna?.userApproved === true && meaningful(dna.primaryArchetype);
+  }
+  function stalePersonalityDraft(state, kind) {
+    return state.revisionConflict || state[`${kind}DraftRevision`] != null
+      && state[`${kind}DraftRevision`] !== state.brand.revision;
+  }
+  // Home uses this detailed onboarding checklist to suggest its next section.
   function readiness(brand) {
     const c = brand?.brand_core || {}, assets = c.brandAssets || {}, dna = c.brandDNA || {};
-    const logo = brand?.logo_url === `/api/brands/${brand?.id}/logo?revision=${brand?.logo_revision}` && Number.isSafeInteger(brand?.logo_revision) && brand.logo_revision > 0;
-    const module = type => c.customTiles?.find(tile => tile.moduleType === type)?.content;
+    const logo = hasOfficialLogo(brand);
+    const module = type => Array.isArray(c.customTiles) && c.customTiles.find(tile => tile?.moduleType === type)?.content;
     const groups = [
       [brand?.name, assets.domain || c.website, c.brandCore, c.valueProposition],
       [dna.userApproved === true && dna.primaryArchetype, dna.userApproved === true && dna.secondaryArchetype],
-      [c.personas?.some(p => confirmedValue(p.name) && confirmedValue(p.note || p.description)) ? c.personas : null, module('icp') || module('audience')],
+      [Array.isArray(c.personas) && c.personas.some(p => confirmedValue(p?.name) && confirmedValue(p?.note || p?.description)) ? c.personas : null, module('icp') || module('audience')],
       [c.toneOfVoice, c.messagingPillars, c.contentGuidelines, c.keywords, c.dosAndDonts, c.brandVoiceExamples],
       [c.offers || module('product_knowledge'), c.proof || module('pitch_deck') || module('whitepaper')],
       [logo ? 'persisted logo' : null, assets.colors, assets.typography],
@@ -183,7 +214,6 @@
     let alive = true, flight = null;
     const pendingWrite = {};
     let pendingLogo = null;
-    let acceptanceOperation = null;
     let brainDraft = null;
     const enrichmentTiles = new WeakMap();
     const initialStep = BUILDER.find(([id]) => id === options.initialBuilder);
@@ -196,6 +226,8 @@
       enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
+      dnaDraftRevision: options.pendingData?.dnaDraftRevision, avatarDraftRevision: options.pendingData?.avatarDraftRevision,
+      personalityErrors: {},
       readOnly: options.brand.access?.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(options.brand.access?.role)
     };
     function editableCore(core) {
@@ -660,7 +692,7 @@
       changed();
       return true;
     }
-    function save() {
+    function save(acceptance = null) {
       return run('Saving Brand Profile…', async () => {
         if (brainDraft && (state.brand.revision !== brainDraft.revision
           || !writes.equal(Object.hasOwn(state.brand.brand_core, 'valueProposition')
@@ -677,6 +709,7 @@
         if (state.website.trim()) { try { domain = website(state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; return false; } }
         const submitted = draftSignature();
         const core = clone(state.core);
+        if (acceptance) core.brandDNA = acceptance.dna;
         const unchangedBrainWebsite = brainDraft && normalizedWebsite(state.website)
           === normalizedWebsite(state.brand.brand_core?.brandAssets?.domain || state.brand.brand_core?.website || '');
         if (!unchangedBrainWebsite && (object(core.brandAssets) || domain)) core.brandAssets = { ...(object(core.brandAssets) ? core.brandAssets : {}), domain };
@@ -686,15 +719,22 @@
         // UI defaults are presentation; unchanged defaults never become write intent.
         const editableBaseline = editableCore(state.brand.brand_core);
         for (const key of Object.keys(core)) if (!Object.hasOwn(state.brand.brand_core, key) && writes.equal(core[key], editableBaseline[key])) delete core[key];
-        const command = writes.command(state.brand, { name, brand_core: core }, captured.workspaceId, acceptanceOperation || 'profile_edit');
+        const operation = acceptance?.operation || 'profile_edit';
+        const command = writes.command(state.brand, { name, brand_core: core }, captured.workspaceId, operation);
         const expectedCore = writes.apply(state.brand, command).brand_core;
-        const result = await canonicalMutation(state.brand, { name, brand_core: core }, acceptanceOperation || 'profile_edit');
+        const result = await canonicalMutation(state.brand, { name, brand_core: core }, operation);
         if (!result) return false;
         if (!result.response.ok) { state.message = errorText(result.response, 'The save was not confirmed. Your inputs are retained. Retry safely.', result.payload); return false; }
         if (!validateBrand(result.payload, state.brand.id)) { state.message = 'The save response could not be verified. Your inputs are retained.'; return false; }
         const brand = await verifyBrand();
         if (!brand || !validateBrand(brand, state.brand.id) || brand.revision !== revision + (command.changes.length ? 1 : 0) || brand.name !== name
-          || !writes.equal(brand.brand_core, expectedCore) || brand.logo_revision !== state.brand.logo_revision || brand.logo_url !== state.brand.logo_url) { state.brand = result.payload; state.syncRequired = true; state.message = 'Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.'; return false; }
+          || !writes.equal(brand.brand_core, expectedCore) || brand.logo_revision !== state.brand.logo_revision || brand.logo_url !== state.brand.logo_url) {
+          // Reload must rebase an unverified approval from the last confirmed revision.
+          if (!acceptance) state.brand = result.payload;
+          state.syncRequired = true;
+          state.message = 'Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.';
+          return false;
+        }
         state.brand = brand;
         brainDraft = null;
         // Inputs may change during an in-flight save. Clear only the submitted draft.
@@ -837,43 +877,63 @@
       state.message = 'Review your Founder Story'; changed();
     }
     function generateDna() {
-      return run('Generating Brand DNA…', async () => {
+      return generatePersonality('dna', 'Generating Brand DNA…', async () => {
         if (contentDirty()) { state.message = 'Save Brand Profile before generating DNA.'; return false; }
         const result = await jsonRequest('/api/discover-brand-dna', 'POST', { brandId: state.brand.id, revision: state.brand.revision,
           brandBrainData: clone(state.core), refineGuidance: '', ...(options.founderContext?.(state.core, state.dnaPreflight) ? { founderStoryContext: options.founderContext(state.core, state.dnaPreflight) } : {}) });
         if (!result?.response.ok || !result.payload?.primaryArchetype || !result.payload?.secondaryArchetype) {
           state.message = result ? errorText(result.response, 'Brand DNA generation failed. Retry safely.', result.payload) : 'Brand DNA generation failed. Retry safely.'; return false;
         }
-        state.dnaPreflight = null; state.dnaDraft = clone(result.payload); state.message = 'Review generated Brand DNA'; return true;
+        state.dnaPreflight = null; state.dnaDraft = clone(result.payload); state.dnaDraftRevision = state.brand.revision;
+        state.message = 'Review generated Brand DNA'; return true;
       });
     }
-    async function acceptDna() {
-      if (!current() || state.readOnly || state.pending || !state.dnaDraft) return false;
-      const previous = clone(state.core.brandDNA || {});
-      // A new strategy never silently replaces an accepted avatar or unknown fields.
-      state.core.brandDNA = { ...previous, ...clone(state.dnaDraft), avatar: previous.avatar, userApproved: true };
-      if (!previous.avatar) delete state.core.brandDNA.avatar;
-      state.dirty = true;
-      acceptanceOperation = 'accept_dna';
-      try { const saved = await save(); if (saved) state.dnaDraft = null; changed(); return saved; } finally { acceptanceOperation = null; }
-    }
     function generateAvatar() {
-      return run('Generating Brand Avatar…', async () => {
-        if (contentDirty() || state.brand.brand_core?.brandDNA?.userApproved !== true) { state.message = 'Save and confirm Brand DNA before generating an avatar.'; return false; }
+      return generatePersonality('avatar', 'Generating Brand Avatar…', async () => {
+        if (contentDirty() || !avatarCanGenerate(state.brand.brand_core?.brandDNA)) { state.message = 'Save and confirm Brand DNA before generating an avatar.'; return false; }
         const result = await jsonRequest('/api/generate-brand-avatar', 'POST', { brandId: state.brand.id, revision: state.brand.revision,
           brandBrainData: clone(state.brand.brand_core), brandDNA: clone(state.brand.brand_core.brandDNA), optionalUserDirection: state.avatarDirection });
         if (!result?.response.ok || !/^https:\/\//.test(result.payload?.imageUrl || '')) {
           state.message = result ? errorText(result.response, 'Avatar generation failed. Retry safely.', result.payload) : 'Avatar generation failed. Retry safely.'; return false;
         }
-        state.avatarDraft = { ...clone(result.payload), userApproved: false }; state.message = 'Review generated Brand Avatar'; return true;
+        state.avatarDraft = { ...clone(result.payload), userApproved: false }; state.avatarDraftRevision = state.brand.revision;
+        state.message = 'Review generated Brand Avatar'; return true;
       });
     }
-    async function acceptAvatar() {
-      if (!current() || state.readOnly || state.pending || !state.avatarDraft) return false;
-      state.core.brandDNA = { ...state.core.brandDNA, avatar: { ...state.core.brandDNA?.avatar, ...clone(state.avatarDraft), userApproved: true } };
-      state.dirty = true;
-      acceptanceOperation = 'accept_avatar';
-      try { const saved = await save(); if (saved) { state.avatarDraft = null; state.avatarDirection = ''; } changed(); return saved; } finally { acceptanceOperation = null; }
+    async function generatePersonality(kind, label, generate) {
+      if (!current() || state.readOnly || state.pending) return false;
+      const success = await run(label, generate);
+      state.personalityErrors[kind] = success ? '' : state.message;
+      changed();
+      return success;
+    }
+    async function acceptPersonality(kind) {
+      const key = `${kind}Draft`, draft = state[key];
+      if (!current() || state.readOnly || state.pending || !draft) return false;
+      if (stalePersonalityDraft(state, kind)) {
+        state.message = state.revisionConflict ? REVISION_CONFLICT : 'This draft uses an earlier Brand Profile. Generate a fresh draft before approving.';
+        changed(); return false;
+      }
+      const previous = state.core.brandDNA || {};
+      const canonical = state.brand.brand_core.brandDNA;
+      if (kind === 'avatar' && !avatarCanGenerate(canonical)) return false;
+      // Keep approval data out of the manual edit buffer until authoritative readback.
+      const dna = kind === 'dna' ? { ...previous, ...draft, userApproved: true }
+        : { ...previous, avatar: { ...canonical?.avatar, ...draft, userApproved: true } };
+      if (kind === 'dna') {
+        if (canonical?.avatar) dna.avatar = canonical.avatar;
+        else delete dna.avatar;
+      }
+      const saved = await save({ operation: `accept_${kind}`, dna });
+      state.personalityErrors[kind] = saved ? '' : state.message;
+      if (saved) {
+        state[key] = null;
+        state[`${kind}DraftRevision`] = undefined;
+        if (kind === 'avatar') state.avatarDirection = '';
+        if (!state.reconciliationWarning) state.message = kind === 'dna' ? 'Brand DNA approved' : 'Brand Avatar approved';
+      }
+      changed();
+      return saved;
     }
     function discard() {
       brainDraft = null;
@@ -886,8 +946,9 @@
       captured.generation = live.generation;
       return true;
     }
-    return { state, current, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save, upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
-      discard, stageValueProposition, requestDna, generateDna, acceptDna, generateAvatar, acceptAvatar, contentDirty,
+    return { state, current, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
+      discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
+      generateAvatar, acceptAvatar: () => acceptPersonality('avatar'), contentDirty,
       subscribe(fn) { notify = fn; }, invalidate() { alive = false; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
@@ -896,6 +957,7 @@
     const doc = container.ownerDocument;
     const session = createSession({...options,confirmEnrichmentReview: (preview, review) => confirmEnrichmentReview(preview,review)}), s = session.state;
     let fileInput = null, lastFocusKey = null, hasRendered = false, updateWebsiteDraft = () => {};
+    const failedAvatarImages = new Set();
     let refreshJourney = () => {};
     const learnings = root.FunklixBrandLearnings?.create({ brand: s.brand, workspaceId:options.getContext().workspaceId, document: doc, language: options.language, fetchImpl: options.fetchImpl, current: session.current });
     const t = key => root.FunklixLanguage.t(key, options.language());
@@ -1435,7 +1497,7 @@
           || !meaningful(s.enrichmentEdits[key] ?? proposal.value))
       ) || !!s.proposals[key] && !!s.proposalErrors[key];
       const draft = !attention && (hasDraft || enrichment.isReviewItem(proposal) || !!s.proposals[key]);
-      const applicable = supported && !!JOURNEY_STARTERS[chapter]?.includes(key);
+      const applicable = !!JOURNEY_STARTERS[chapter]?.includes(key);
       const status = confirmed ? 'confirmed' : saved ? 'saved' : !supported ? 'unavailable' : applicable ? 'empty' : 'optional';
       let unsaved = false;
       if (dirty && current.available) {
@@ -1449,35 +1511,74 @@
     function journeyState() {
       const chapters = {};
       const dirty = s.dirty;
+      const core = s.brand.brand_core;
+      const logoSaved = hasOfficialLogo(s.brand);
+      const hasModule = (...types) => Array.isArray(core.customTiles) && core.customTiles.some(tile => types.includes(tile?.moduleType) && confirmedValue(tile.content));
+      const audienceSaved = confirmedValue(core.personas) || hasModule('audience', 'icp');
+      const offersSaved = [core.offers, core.proof].some(confirmedValue) || hasModule('product_knowledge', 'business_plan', 'pitch_deck', 'whitepaper');
+      const dna = core.brandDNA;
+      const avatar = acceptedAvatar(s.brand);
       const fields = Object.entries(enrichment.sections).flatMap(([chapter, keys]) => keys.map(key => builderFieldState(key, chapter, dirty)));
       const count = (entries, state) => entries.filter(entry => entry[state]).length;
       const coverage = entries => {
         const starters = entries.filter(entry => entry.applicable);
         const saved = count(starters, 'saved');
-        return { saved, total: starters.length, optionalSaved: count(entries, 'saved') - saved,
+        return { saved, total: starters.length, confirmedStarters: count(starters, 'confirmed'), optionalSaved: count(entries, 'saved') - saved,
           drafts: count(entries, 'draft'), attention: count(entries, 'attention') };
       };
       const knownKeys = new Set(fields.map(field => field.key));
       const additionalReviews = Object.entries(s.enrichment?.fields || {}).filter(([key, proposal]) =>
         !knownKeys.has(key) && enrichment.isReviewItem(proposal));
       const overall = coverage(fields);
-      const otherDrafts = additionalReviews.filter(([, proposal]) => s.enrichment.revision === s.brand.revision && enrichment.isSuggestion(proposal)).length;
+      const otherDrafts = additionalReviews.filter(([, proposal]) => !s.revisionConflict && s.enrichment.revision === s.brand.revision && enrichment.isSuggestion(proposal)).length;
       overall.drafts += otherDrafts;
       overall.attention += additionalReviews.length - otherDrafts;
       if (s.syncRequired || s.reconciliationWarning || s.revisionConflict && !overall.attention) overall.attention++;
       for (const chapter of Object.keys(enrichment.sections)) {
         const progress = coverage(fields.filter(field => field.chapter === chapter));
-        chapters[chapter] = { ...progress, status: progress.attention ? 'attention' : progress.drafts ? 'draft'
-          : progress.total && progress.saved === progress.total ? 'complete' : progress.saved ? 'started'
-            : progress.total ? 'explore' : progress.optionalSaved ? 'optionalSaved' : 'optionalChapter' };
+        const hasOtherSaved = chapter === 'brand_identity' && logoSaved || chapter === 'audience_offers' && (audienceSaved || offersSaved);
+        const hasOptional = progress.optionalSaved || hasOtherSaved;
+        let status = 'explore';
+        if (progress.attention) status = 'attention';
+        else if (progress.drafts) status = 'draft';
+        else if (!progress.total) status = hasOptional ? 'optionalSaved' : 'optionalChapter';
+        else if (progress.confirmedStarters === progress.total) status = 'complete';
+        else if (progress.saved === progress.total) status = 'optionalSaved';
+        else if (progress.saved || hasOptional) status = 'started';
+        chapters[chapter] = { ...progress, status };
+      }
+      for (const [kind, approved, ready] of [
+        ['dna', dna?.userApproved === true, 'dnaReady'],
+        ['avatar', !!avatar, avatarCanGenerate(dna) ? 'avatarReady' : 'avatarBlocked']
+      ]) {
+        const draft = !!s[`${kind}Draft`];
+        const stale = draft && stalePersonalityDraft(s, kind);
+        const attention = Boolean(stale || s.personalityErrors[kind] || (kind === 'avatar' && (
+          draft && !avatarCanGenerate(dna) || dna?.avatar?.userApproved === true && !avatar
+          || failedAvatarImages.has(avatar?.imageUrl) || failedAvatarImages.has(s.avatarDraft?.imageUrl))));
+        const progress = { drafts: Number(draft && !stale), attention: Number(attention), stale, approved,
+          status: attention ? 'attention' : draft ? 'draft' : approved ? 'approved' : ready };
+        chapters[`brand_${kind}`] = progress;
+        overall.drafts += progress.drafts;
+        overall.attention += progress.attention;
       }
       const hasWebsiteEvidence = fields.some(field => field.confirmed && field.accepted.evidence?.some(source => enrichment.url(source?.url)));
       chapters.discover = { status: s.analysis === 'Research unsuccessful' || s.research?.counts && !s.research.counts.processed
         ? 'researchFailed' : s.research?.counts?.processed > 0 ? 'research' : s.discoveryDraft ? 'researchPending'
           : hasWebsiteEvidence ? 'researchSaved' : 'explore' };
       chapters.review = { status: overall.attention ? 'attention' : overall.drafts ? 'draft'
-        : overall.saved || overall.optionalSaved ? 'reviewClear' : 'reviewOpen', drafts: overall.drafts, attention: overall.attention };
-      return { chapters, fields, ...overall };
+        : overall.saved || overall.optionalSaved || logoSaved || dna?.userApproved === true || avatar ? 'reviewClear' : 'reviewOpen',
+        drafts: overall.drafts, attention: overall.attention };
+      const foundation = chapters.brand_foundation.status;
+      const audience = chapters.audience_offers;
+      const sections = [
+        foundation === 'explore' && confirmedValue([s.brand.name, core.brandAssets?.domain, core.website]) ? 'started' : foundation,
+        chapters.brand_dna.status,
+        audience.drafts || audience.attention || audience.saved ? audience.status : audienceSaved ? 'optionalSaved' : 'explore',
+        chapters.voice_messaging.status, offersSaved ? 'optionalSaved' : 'explore', chapters.brand_identity.status,
+        chapters.brand_avatar.status, null, null, null, chapters.review.status
+      ];
+      return { chapters, fields, logoSaved, dna, avatar, sections, ...overall };
     }
     function countLabel(label, count) {
       return t(label).replace('{count}', count);
@@ -1505,6 +1606,19 @@
       }
       node('span', t(label), parent);
     }
+    function renderCoverage(parent) {
+      const summary = node('div', '', parent);
+      summary.className = 'profile-journey-summary';
+      const track = node('progress', '', summary);
+      const count = node('span', '', summary);
+      return model => {
+        const label = starterProgress(model);
+        track.max = model.total;
+        track.value = model.saved;
+        track.setAttribute('aria-label', label);
+        count.textContent = label;
+      };
+    }
     function renderBuilderNavigation(parent) {
       const nav = node('nav', '', parent);
       nav.className = 'profile-builder-nav';
@@ -1512,15 +1626,13 @@
       const header = node('div', '', nav);
       header.className = 'profile-journey-overview';
       node('h3', t('Brand Journey'), header);
-      const summary = node('div', '', header);
-      summary.className = 'profile-journey-summary';
-      const track = node('progress', '', summary);
-      const count = node('span', '', summary);
+      const updateCoverage = renderCoverage(header);
       const chapters = node('ol', '', nav);
       chapters.className = 'profile-journey-chapters';
       BUILDER.forEach(([step, label], index) => {
         const item = node('li', '', chapters);
         const entry = button(label, item, () => goToBuilder(step), 'builder-'+step);
+        entry.dataset.chapter = step;
         entry.setAttribute('aria-current', s.builder === step ? 'step' : 'false');
         entry.replaceChildren();
         const marker = node('span', String(index + 1), entry);
@@ -1531,12 +1643,7 @@
         node('small', '', entry).className = 'profile-journey-counts';
       });
       return model => {
-        const label = model.total ? starterProgress(model) : t('Profile progress');
-        track.hidden = !model.total;
-        track.max = model.total || 1;
-        track.value = model.saved;
-        track.setAttribute('aria-label', label);
-        count.textContent = model.total ? label : '';
+        updateCoverage(model);
         [...chapters.children].forEach((item, index) => {
           const chapter = model.chapters[BUILDER[index][0]];
           showJourneyState(item.querySelector('.profile-journey-state'), chapter.status);
@@ -1642,7 +1749,7 @@
         const deferred = s.laterFields[key] || record?.decision === 'postponed';
         node('div', '', heading).className = 'profile-builder-statuses';
         if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
-        if (populated) {
+        if (populated && key !== 'brandAssets') {
           const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
           const saved = node(compact ? 'details' : 'div', '', card);
           saved.className = 'profile-builder-saved';
@@ -1725,9 +1832,244 @@
         for (const index of [1,5,6]) button(SECTIONS[index], links, () => goToProfile(index), 'builder-open-'+index);
       }
     }
-    function renderJourneyReview(section) {
+    function renderVisualAssets(section, model) {
+      const grid = node('div', '', section);
+      grid.className = 'profile-visual-assets';
+      const assets = model.fields.find(field => field.key === 'brandAssets').value || {};
+      for (const [key, label, note, empty] of [
+        ['logo', 'Brand Logo', '', 'Add your logo when it’s ready.'],
+        ['colors', 'Brand colors', 'These colors help people recognize your brand.', 'No colors saved yet.'],
+        ['typography', 'Typography', 'Type sets the tone before someone reads a word.', 'No typography saved yet.'],
+        ['references', 'Visual references', 'Keep examples and guidelines your team can use.', 'No visual references saved yet.']
+      ]) {
+        const card = node('section', '', grid);
+        card.dataset.brandVisual = key;
+        node('h4', t(label), card);
+        if (note) node('p', t(note), card).className = 'profile-builder-description';
+        if (key === 'logo') {
+          if (model.logoSaved) {
+            const mark = node('div', '', card); mark.className = 'profile-official-logo';
+            root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand Logo') });
+          } else node('p', t(empty), card).className = 'profile-visual-empty';
+          if (!s.readOnly) {
+            const edit = node('details', '', card); edit.dataset.disclosure = 'journey-logo'; edit.open = !!s.file;
+            if (s.file) edit.dataset.keepOpen = '';
+            node('summary', t('Manage Brand Logo'), edit);
+            logo(edit);
+          }
+        } else if (!confirmedValue(assets[key])) node('p', t(empty), card).className = 'profile-visual-empty';
+        else if (key === 'colors' && Array.isArray(assets.colors)) {
+          const list = node('ul', '', card); list.className = 'profile-color-swatches';
+          for (const color of assets.colors.filter(confirmedValue)) {
+            const item = node('li', '', list);
+            if (typeof color === 'string' && root.CSS?.supports('color', color) && !/^(?:currentcolor|inherit|initial|unset|revert|transparent|var\()/i.test(color.trim())) {
+              const sample = node('span', '', item); sample.style.backgroundColor = color; sample.setAttribute('aria-hidden', 'true');
+            }
+            readable(color, item);
+          }
+        } else if (key === 'references' && Array.isArray(assets.references)) {
+          const list = node('ul', '', card); list.className = 'profile-visual-references';
+          for (const reference of assets.references.filter(confirmedValue)) {
+            const item = node('li', '', list);
+            if (typeof reference === 'string' && enrichment.url(reference)) {
+              const link = node('a', reference, item); link.href = reference; link.target = '_blank'; link.rel = 'noopener noreferrer';
+            } else readable(reference, item);
+          }
+        } else readable(assets[key], card);
+      }
+    }
+    function renderDnaFields(dna, parent) {
+      for (const [key, label] of Object.entries(DNA_FIELDS)) {
+        const value = dna[key];
+        if (value !== undefined && typeof value !== 'string') {
+          node('h4', t(label), parent); readable(value, parent);
+        } else textField(label, value, parent, text => {
+          if (s.dnaDraft) s.dnaDraft[key] = text;
+          else (s.core.brandDNA ||= {})[key] = text;
+        }, true, `dna-${key}`);
+      }
+    }
+    function renderDnaResult(parent, dna, status) {
+      if (!dna || !Object.keys(DNA_FIELDS).some(key => meaningful(dna[key]))) return null;
+      const result = node('article', '', parent); result.className = 'profile-personality-result';
+      showJourneyState(node('p', '', result), status);
+      const cards = node('div', '', result); cards.className = 'profile-archetype-cards';
+      for (const [key, label] of Object.entries(DNA_FIELDS).slice(0, 2)) {
+        const name = dna[key];
+        if (typeof name !== 'string' || !name.trim()) continue;
+        const archetype = node('section', '', cards);
+        archetype.dataset.archetype = key;
+        node('p', t(label), archetype);
+        sectionIcon(1, node('h4', t(name), archetype));
+        if (Object.hasOwn(ARCHETYPE_MEANINGS, name)) node('p', t(ARCHETYPE_MEANINGS[name]), archetype);
+      }
+      if (meaningful(dna.personality)) readable(dna.personality, result);
+      const explanation = node('details', '', result);
+      explanation.dataset.disclosure = 'journey-dna-evidence:'+status;
+      node('summary', t('Why this personality fits'), explanation);
+      for (const key of ['reasoning', 'positioning', 'recommendedVoice', 'recommendedVisualDirection']) {
+        if (!meaningful(dna[key])) continue;
+        node('h4', t(DNA_FIELDS[key]), explanation); readable(dna[key], explanation);
+      }
+      if (meaningful(dna.signals)) {
+        node('h4', t('Brand signals'), explanation); readable(dna.signals, explanation);
+      }
+      if (Array.isArray(dna.alternatives) && dna.alternatives.some(item => meaningful(item?.archetype))) {
+        node('h4', t('Alternatives'), explanation);
+        const list = node('ul', '', explanation);
+        for (const item of dna.alternatives.filter(item => meaningful(item?.archetype))) {
+          const entry = node('li', '', list); node('strong', t(item.archetype), entry); readable(item.why, entry);
+        }
+      }
+      return result;
+    }
+    function renderJourneyDna(section, model) {
+      const { dna } = model;
+      const progress = model.chapters.brand_dna;
+      if (s.dnaDraft) {
+        const draft = renderDnaResult(section, s.dnaDraft, 'draft');
+        if (draft) {
+          const reflection = node('details', '', draft); reflection.dataset.disclosure = 'journey-dna-reflection';
+          node('summary', t('Does this feel like your brand?'), reflection);
+          node('p', t('Think of a recent choice your brand made. Which archetype helps explain it? What would your team describe differently?'), reflection);
+          if (!s.readOnly) renderDnaFields(s.dnaDraft, reflection);
+          if (progress.stale) node('p', t('This draft uses an earlier Brand Profile. Generate a fresh draft before approving.'), draft);
+          if (!s.readOnly) {
+            const approve = button('Approve Brand DNA', draft, () => { void session.acceptDna(); }, 'Save Brand DNA');
+            approve.className = 'fk-btn fk-btn-primary'; approve.disabled ||= progress.stale;
+          }
+        }
+      }
+      renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved');
+      if (s.personalityErrors.dna && s.personalityErrors.dna !== s.message && !progress.stale) node('p', t(s.personalityErrors.dna), section);
+      const inputs = node('section', '', section); inputs.className = 'profile-personality-inputs';
+      node('h4', t('What shapes your Brand DNA'), inputs);
+      node('p', t('Brand DNA describes the patterns in how your brand thinks, speaks and shows up. It draws on your saved profile and any approved Founder Story.'), inputs);
+      const contributors = model.fields.filter(field => field.saved && ['brandCore', 'valueProposition', 'mission', 'vision', 'values', 'personas', 'toneOfVoice', 'messagingPillars', 'brandAssets'].includes(field.key));
+      if (contributors.length) {
+        const details = node('details', '', inputs); details.dataset.disclosure = 'journey-dna-inputs';
+        node('summary', t('Saved inputs'), details);
+        const list = node('ul', '', details);
+        for (const field of contributors) node('li', `${enrichmentLabel(field.key)} · ${t(JOURNEY_STATES[field.status][1])}`, list);
+      }
+      const founder = options.dnaPreflight?.(s.brand.brand_core);
+      node('p', t(founder?.status === 'usable' ? 'Your approved Founder Story can inform your Brand DNA.'
+        : 'Your Founder Story can add context to your brand’s personality. Add it now or return to it later.'), inputs);
+      founderWorkspace(inputs);
+      if (!s.readOnly) {
+        const actions = node('div', '', inputs); actions.className = 'profile-review-actions';
+        const generate = button(s.dnaDraft || progress.approved ? 'Discover Brand DNA again' : 'Discover my Brand DNA ✨', actions, () => { void session.requestDna(); }, 'Generate Brand DNA');
+        generate.className = 'fk-btn '+(s.dnaDraft ? 'fk-btn-secondary' : 'fk-btn-primary');
+        if (s.dnaPreflight && s.dnaPreflight.status !== 'usable') {
+          node('p', t('Your Founder Story helps explain your Brand DNA. Review it first or continue with the available information.'), inputs);
+          button('Continue anyway', inputs, () => { void session.generateDna(); });
+        }
+      }
+    }
+    function renderJourneyAvatarImage(parent, avatar, { draft = false, compact = false } = {}) {
+      const preview = node('div', '', parent); preview.className = 'profile-avatar-picture';
+      const feedback = node('p', '', preview); feedback.setAttribute('role', 'status');
+      const retry = button('Retry Brand Avatar', preview, () => load(doc.activeElement === retry), 'retry-journey-avatar-'+(draft ? 'draft' : 'saved'));
+      const url = avatar.imageUrl;
+      let image;
+      function load(restoreFocus = false) {
+        image?.remove();
+        image = node('img'); image.className = 'profile-brand-avatar'; image.alt = t('Brand Avatar');
+        preview.prepend(image);
+        feedback.textContent = '';
+        retry.hidden = true;
+        image.addEventListener('error', () => {
+          if (!preview.isConnected) return;
+          image.remove();
+          feedback.textContent = t(compact ? 'The avatar image could not be loaded. Open Brand Avatar to review your options.'
+            : 'The avatar image could not be loaded. Try loading it again.');
+          retry.hidden = false;
+          if (restoreFocus && doc.activeElement === doc.body) retry.focus();
+          failedAvatarImages.add(url);
+          refreshJourney();
+        }, { once: true });
+        image.addEventListener('load', () => {
+          if (!preview.isConnected) return;
+          if (restoreFocus && doc.activeElement === doc.body) {
+            image.tabIndex = -1; image.focus();
+          }
+          if (failedAvatarImages.delete(url)) refreshJourney();
+        }, { once: true });
+        image.src = url;
+      }
+      if (compact) preview.classList.add('profile-avatar-picture-compact');
+      load();
+    }
+    function renderJourneyAvatar(section, model) {
+      const { dna, avatar } = model;
+      const progress = model.chapters.brand_avatar;
+      const canGenerate = avatarCanGenerate(dna);
+      if (s.personalityErrors.avatar && s.personalityErrors.avatar !== s.message && !progress.stale) node('p', t(s.personalityErrors.avatar), section);
+      const stage = node('div', '', section); stage.className = 'profile-avatar-stage';
+      for (const [value, draft] of [[s.avatarDraft, true], [avatar, false]]) {
+        if (!value) continue;
+        const result = node('article', '', stage); result.className = 'profile-personality-result';
+        result.dataset.avatarResult = draft ? 'draft' : 'approved';
+        node('h4', t(draft ? 'Review generated Brand Avatar' : 'Saved Brand Avatar'), result);
+        showJourneyState(node('p', '', result), draft ? 'draft' : 'approved');
+        renderJourneyAvatarImage(result, value, { draft });
+        if (value.prompt) {
+          const details = node('details', '', result); details.dataset.disclosure = 'journey-avatar-direction:'+draft;
+          node('summary', t('Avatar direction'), details); readable(value.prompt, details);
+        }
+        if (draft && progress.stale) node('p', t('This draft uses an earlier Brand Profile. Generate a fresh draft before approving.'), result);
+        if (draft && !s.readOnly && canGenerate) {
+          const approve = button('Approve Avatar', result, () => { void session.acceptAvatar(); }, 'Save Avatar');
+          approve.className = 'fk-btn fk-btn-primary'; approve.disabled ||= progress.stale;
+        }
+      }
+      const actions = node('section', '', stage); actions.className = 'profile-personality-inputs';
+      if (!canGenerate) {
+        node('h4', t('Requires approved Brand DNA'), actions);
+        node('p', t(dna?.userApproved === true ? 'Add a primary archetype to your saved Brand DNA before creating an avatar.'
+          : 'Discover and approve your brand’s personality to create its avatar.'), actions);
+        showJourneyState(node('p', '', actions), model.chapters.brand_dna.status);
+        button('Open Brand DNA chapter', actions, () => goToBuilder('brand_dna'), 'avatar-open-dna');
+      } else {
+        const names = [dna.primaryArchetype, dna.secondaryArchetype].filter(name => typeof name === 'string' && name.trim()).map(t).join(' · ');
+        node('h4', t('Your approved Brand DNA'), actions);
+        node('p', names, actions);
+        if (avatar) node('p', t('New portraits draw on this personality.'), actions);
+        if (dna.avatar?.userApproved === true && !avatar) node('p', t('Brand Avatar unavailable. Retry safely.'), actions);
+        else if (!avatar && !s.avatarDraft) node('p', t('Create a portrait that reflects your brand’s personality.'), actions);
+        if (!s.readOnly) {
+          textField('Avatar direction (optional)', s.avatarDirection, actions, value => { s.avatarDirection = value; }, true, 'Avatar direction');
+          const generate = button(avatar || s.avatarDraft ? 'Regenerate Avatar' : 'Generate Avatar', actions, () => { void session.generateAvatar(); });
+          generate.className = 'fk-btn '+(s.avatarDraft ? 'fk-btn-secondary' : 'fk-btn-primary');
+        }
+      }
+      const future = node('details', '', section); future.className = 'profile-avatar-future';
+      node('summary', t('What’s next for your Brand Avatar?'), future);
+      node('p', t('Your approved avatar appears on Home. Future releases aim to let it answer brand questions, brainstorm with your team and give brand-aligned feedback in Campaign Canvas.'), future);
+    }
+    function renderJourneyReview(section, initial) {
       const overview = node('section', '', section);
       overview.className = 'profile-journey-review';
+      const summary = node('div', '', overview); summary.className = 'profile-journey-review-chapters';
+      for (const [id, label] of BUILDER.slice(1, -1)) {
+        const card = node('article', '', summary); card.dataset.reviewChapter = id;
+        node('h4', t(label), card);
+        const progress = initial.chapters[id];
+        showJourneyState(node('p', '', card), progress.approved ? 'approved' : progress.status);
+        const totals = chapterProgress(progress);
+        if (totals) node('p', totals, card);
+        if (id === 'brand_dna' && progress.approved) {
+          const names = [initial.dna.primaryArchetype, initial.dna.secondaryArchetype].filter(name => typeof name === 'string' && name.trim());
+          if (names.length) node('p', names.map(t).join(' · '), card);
+        } else if (id === 'brand_avatar' && initial.avatar) {
+          renderJourneyAvatarImage(card, initial.avatar, { compact: true });
+        } else {
+          const saved = initial.fields.filter(field => field.chapter === id && field.saved).map(field => enrichmentLabel(field.key));
+          if (id === 'brand_identity' && initial.logoSaved) saved.unshift(t('Brand Logo'));
+          if (saved.length) node('p', saved.join(' · '), card);
+        }
+        button(label, card, () => goToBuilder(id), 'review-open-'+id);
+      }
       node('h4', t('Your progress'), overview);
       const content = node('div', '', overview);
       const groups = [
@@ -1740,7 +2082,14 @@
       ];
       let lastGroups;
       return model => {
-        const entries = groups.map(([label, matches]) => [label, model.fields.filter(matches).map(field => field.key)]);
+        const entries = groups.map(([label, matches]) => {
+          const keys = model.fields.filter(matches).map(field => field.key);
+          for (const id of ['brand_dna', 'brand_avatar']) {
+            const chapter = model.chapters[id];
+            if (label === 'Drafts to review' && chapter.drafts || label === 'Needs attention' && chapter.attention) keys.push(id);
+          }
+          return [label, keys];
+        });
         const signature = JSON.stringify(entries);
         if (signature === lastGroups) return;
         lastGroups = signature;
@@ -1755,16 +2104,18 @@
           const list = node('ul', '', details);
           for (const key of keys) {
             const item = node('li', '', list);
-            const link = node('a', enrichmentLabel(key), item);
-            link.href = '#profile-builder-field-'+key;
+            const chapter = BUILDER.find(([id]) => id === key);
+            const link = node('a', chapter ? t(chapter[1]) : enrichmentLabel(key), item);
+            link.href = chapter ? '#profile-journey-heading' : '#profile-builder-field-'+key;
             link.dataset.profileKey = 'journey-review:'+label+':'+key;
-            link.addEventListener('click', event => { event.preventDefault(); openJourneyField(key); });
+            link.addEventListener('click', event => { event.preventDefault(); if (chapter) goToBuilder(key); else openJourneyField(key); });
           }
         }
       };
     }
     function render() {
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
+      const focusedTitle = doc.activeElement?.hasAttribute('data-section-title') && container.contains(doc.activeElement);
       if (focused) lastFocusKey = focused;
       const expanded = hasRendered ? new Map([...container.querySelectorAll('details[data-disclosure]')].map(n => [n.dataset.disclosure, n.open])) : new Map();
       hasRendered = true;
@@ -1773,7 +2124,7 @@
       container.classList.add('guided-brand-profile');
       container.classList.toggle('profile-builder-active', !!s.builder); container.setAttribute('aria-busy', String(!!s.pending));
       const step = BUILDER.find(([id]) => id === s.builder);
-      const model = step && journeyState();
+      const model = journeyState();
       const header = node('section', '', container); header.className = 'profile-header';
       const mark = node('div', '', header); mark.className = 'profile-logo'; root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand logo') });
       const identity = node('div', '', header); identity.className = 'profile-identity'; node('h3', `${t('Brand Profile')} – ${s.brand.name}`, identity);
@@ -1791,11 +2142,11 @@
         node('p', t('These details help shape your future campaigns.'), identity);
         button('Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
       }
-      const states = readiness(s.brand);
-      const complete = states.filter(r => r.status === 'complete').length;
+      const states = model.sections;
       if (!s.builder) {
-        const completion = node('p', `${complete}/7 ${t('Complete')}`, header); completion.className = 'profile-completion'; completion.title = t('Profile coverage, not factual verification.');
-        const ring = node('span', '', completion); ring.className = 'profile-completion-ring'; ring.setAttribute('aria-hidden', 'true'); ring.style.setProperty('--profile-progress', `${complete / 7 * 100}%`);
+        const coverage = node('div', '', header); coverage.className = 'profile-coverage';
+        node('strong', t('Profile coverage'), coverage);
+        renderCoverage(coverage)(model);
       }
       const updateNavigation = step && renderBuilderNavigation(container);
       if (s.readOnly) node('p', t('Your access is read-only'), container);
@@ -1815,16 +2166,36 @@
         }
         for (const index of indices) destinations.set(index, group);
       }
-      SECTIONS.forEach((key, index) => { const r = states.find(item => item.section === key) || { status: 'neutral', label: STATUS.neutral }; const b = button(key, destinations.get(index), () => goToProfile(index)); if (key === 'Brand Learnings') { b.textContent = 'Learnings'; b.setAttribute('aria-label', 'Learnings'); } sectionIcon(index, b); b.dataset.readiness = r.status; b.title = `${t(key)}: ${t(r.label)}`; b.setAttribute('aria-label', t(key)); const status = node('span', t(r.label), destinations.get(index)); status.id = `brand-section-status-${index}`; status.hidden = true; b.setAttribute('aria-describedby', status.id); b.dataset.statusIcon = { complete: '✓', partial: '◐', empty: '○', neutral: '–' }[r.status]; b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false'); });
+      SECTIONS.forEach((key, index) => {
+        const destination = destinations.get(index);
+        const b = button(key, destination, () => goToProfile(index));
+        if (key === 'Brand Learnings') b.textContent = 'Learnings';
+        sectionIcon(index, b);
+        const value = states[index];
+        const [icon, label] = JOURNEY_STATES[value] || ['–', STATUS.neutral];
+        b.dataset.readiness = !value ? 'neutral' : ['complete', 'approved', 'reviewClear'].includes(value) ? 'complete'
+          : ['explore', 'optionalChapter', 'dnaReady', 'avatarReady', 'avatarBlocked', 'reviewOpen'].includes(value) ? 'empty' : 'partial';
+        b.dataset.statusIcon = icon;
+        b.title = `${t(key)}: ${t(label)}`;
+        b.setAttribute('aria-label', t(key));
+        const status = node('span', t(label), destination);
+        status.id = `brand-section-status-${index}`;
+        status.hidden = true;
+        b.setAttribute('aria-describedby', status.id);
+        b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false');
+      });
       const section = node('section', '', container); section.className = 'profile-section';
       const intro = step ? node('header', '', section) : section;
       let chapterState, chapterCounts, progression, updateReview;
       if (step) {
         intro.className = 'profile-chapter-header';
-        node('p', countLabel('Chapter {count} of 6', BUILDER.indexOf(step) + 1), intro).className = 'profile-chapter-number';
+        section.dataset.chapter = step[0];
+        node('p', countLabel('Chapter {count} of {total}', BUILDER.indexOf(step) + 1).replace('{total}', BUILDER.length), intro).className = 'profile-chapter-number';
       }
-      const title = node('h3', step ? t(step[1]) : SECTIONS[s.section] === 'Brand Learnings' ? 'Learnings' : t(SECTIONS[s.section]), intro); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
+      const journeyHeadings = { brand_dna: 'Discover your brand’s personality 🧬', brand_avatar: 'Meet your brand ✨', review: 'Your brand is coming to life ✨' };
+      const title = node('h3', step ? t(journeyHeadings[step[0]] || step[1]) : SECTIONS[s.section] === 'Brand Learnings' ? 'Learnings' : t(SECTIONS[s.section]), intro); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
       if (step) {
+        title.id = 'profile-journey-heading';
         node('p', t(step[2]), intro).className = 'profile-builder-description';
         const status = node('div', '', intro);
         status.className = 'profile-chapter-status';
@@ -1843,7 +2214,12 @@
         researchEntry(section, true);
         if (!s.readOnly) node('p', t('Accepted website evidence is available to later suggestions.'), section).className = 'profile-builder-description';
       } else if (step && Object.hasOwn(enrichment.sections, step[0])) {
+        if (s.builder === 'brand_identity') renderVisualAssets(section, model);
         renderBuilderFields(step[0], section, model);
+      } else if (s.builder === 'brand_dna') {
+        renderJourneyDna(section, model);
+      } else if (s.builder === 'brand_avatar') {
+        renderJourneyAvatar(section, model);
       } else if (SECTIONS[s.section] === 'Brand Learnings') {
         const library = node('div', '', section);
         if (learnings) learnings.attach(library);
@@ -1871,7 +2247,7 @@
         if (!s.readOnly) button('Prepare enrichment draft', section, () => { requestEnrichment({description:s.core.brandCore || '', ...(s.website.trim() ? {domainUrl:s.website} : {})}); });
       } else if (SECTIONS[s.section] === 'Review') {
         if (step) {
-          updateReview = renderJourneyReview(section);
+          updateReview = renderJourneyReview(section, model);
           updateReview(model);
         }
         if (s.enrichment) {
@@ -1973,13 +2349,8 @@
         }
       } else if (s.section === 1) {
         const dna = s.dnaDraft || s.core.brandDNA || {};
-        if (options.renderDna) options.renderDna(section, dna);
-        for (const key of ['primaryArchetype', 'secondaryArchetype', 'personality', 'positioning', 'reasoning', 'recommendedVoice', 'recommendedVisualDirection']) {
-          const value = dna[key];
-          if (value !== undefined && typeof value !== 'string') { node('h4', t({ primaryArchetype: 'Primary archetype', secondaryArchetype: 'Secondary archetype', personality: 'Brand personality', positioning: 'Positioning', reasoning: 'Reasoning', recommendedVoice: 'Recommended voice', recommendedVisualDirection: 'Recommended visual direction' }[key]), section); readable(value, section); continue; }
-          textField({ primaryArchetype: 'Primary archetype', secondaryArchetype: 'Secondary archetype', personality: 'Brand personality', positioning: 'Positioning', reasoning: 'Reasoning', recommendedVoice: 'Recommended voice', recommendedVisualDirection: 'Recommended visual direction' }[key], value, section, text => { if (s.dnaDraft) s.dnaDraft[key] = text; else (s.core.brandDNA ||= {})[key] = text; }, true, `dna-${key}`);
-        }
-        if (s.core.brandDNA?.signals) { node('h4', t('Brand signals'), section); readable(s.core.brandDNA.signals, section); }
+        renderDnaResult(section, s.dnaDraft || model.dna, s.dnaDraft ? 'draft' : model.chapters.brand_dna.approved ? 'approved' : 'saved');
+        renderDnaFields(dna, section);
         for (const [key, label] of [['personality', 'Brand personality'], ['positioning', 'Positioning'], ['audiences', 'Audience']]) if (meaningful(s.core[key])) { node('h4', t(label), section); readable(s.core[key], section); }
         fields('Foundation', section);
         if (!s.readOnly) {
@@ -1997,19 +2368,21 @@
         }
       } else if (s.section === 5) { logo(section); fields('Brand Basics', section);
       } else if (s.section === 6) {
-        const accepted = s.core.brandDNA?.avatar;
+        const saved = model.dna?.avatar;
         node('p', t('The Brand Avatar is your generated Brand advisor. The Brand Logo identifies your company.'), section);
-        for (const [avatar, label] of [[accepted, 'Saved Brand Avatar'], [s.avatarDraft, 'Review generated Brand Avatar']]) {
-          if (!avatar?.imageUrl || !/^(https:\/\/|\/)/.test(avatar.imageUrl)) continue;
+        for (const [avatar, label] of [[saved, 'Saved Brand Avatar'], [s.avatarDraft, 'Review generated Brand Avatar']]) {
+          if (!hasAvatarImage(avatar)) continue;
           node('h4', t(label), section);
+          if (avatar === saved) showJourneyState(node('p', '', section), model.avatar ? 'approved' : 'saved');
           const img = node('img', '', section); img.className = 'profile-brand-avatar'; img.alt = t('Brand Avatar'); img.src = avatar.imageUrl;
           img.addEventListener('error', () => { img.remove(); node('p', t('Brand Avatar unavailable. Retry safely.'), section); }, { once: true });
           if (avatar.prompt) { const details = node('details', '', section); node('summary', t('Avatar direction'), details); node('p', avatar.prompt, details); }
         }
-        if (!accepted?.imageUrl) node('p', t('No Brand Avatar yet.'), section);
+        if (!saved?.imageUrl) node('p', t('No Brand Avatar yet.'), section);
+        else if (!hasAvatarImage(saved)) node('p', t('Brand Avatar unavailable. Retry safely.'), section);
         if (!s.readOnly) {
           textField('Avatar direction', s.avatarDirection, section, value => { s.avatarDirection = value; }, true);
-          button(accepted?.imageUrl ? 'Regenerate Avatar' : 'Generate Avatar', section, () => { void session.generateAvatar(); });
+          button(saved?.imageUrl ? 'Regenerate Avatar' : 'Generate Avatar', section, () => { void session.generateAvatar(); });
           if (s.avatarDraft) button('Save Avatar', section, () => { void session.acceptAvatar(); });
         }
       } else if (SECTIONS[s.section] === 'Team and permissions') { options.renderTeam?.(section, s.brand);
@@ -2112,7 +2485,7 @@
           (fallback || title).focus();
         }
         if (!s.pending) lastFocusKey = null;
-      }
+      } else if (focusedTitle) title.focus({ preventScroll: true });
     }
     session.subscribe(render); render();
     return { ...session, render, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };

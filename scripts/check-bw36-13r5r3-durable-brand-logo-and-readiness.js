@@ -170,7 +170,7 @@ async function browserJourney(runtimeOptions) {
       assert(await key('Overview').evaluate(b => b.getBoundingClientRect().height >= 44));
     }
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); assert.equal(await key('Overview').evaluate(b => getComputedStyle(b).outlineStyle), 'solid');
-    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render()); assert((await key('Brand DNA').getAttribute('title')).includes('Vollständig')); assert.equal(await page.locator('#brand-section-status-1').textContent(), 'Vollständig');
+    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render()); assert((await key('Brand DNA').getAttribute('title')).includes('Freigegeben')); assert.equal(await page.locator('#brand-section-status-1').textContent(), 'Freigegeben');
     await page.evaluate(() => { brandProfileController.state.readOnly = true; brandProfileController.render(); }); assert.equal(await key('Confirm and save Brand Profile').count(), 0); await key('Brand Assets').click(); assert.equal(await key('file').count(), 0);
     assert.equal(nativeDialogs, 0); assert.deepEqual(errors, []);
     console.log('R5R3 Chromium production DOM: select–preview–upload–Storage/metadata–save–leave without dialog–full reload–validated catalog–Overview/sidebar/selector logo; separate avatar, readiness/selection/accessibility, stale/broken fallback, German, themes, mobile/reflow/keyboard/forced colors passed.');
