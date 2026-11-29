@@ -1,0 +1,36 @@
+{
+  "en": {
+    "description": "Harbor Repair services electric cargo bikes for delivery riders. Riders need predictable maintenance windows. We explain repair options before replacing parts. Our purpose is to keep riders earning by reducing maintenance disruption. We want a city where repairable cargo bikes stay on the road for years.",
+    "fields": {
+      "brandCore": ["Harbor Repair services electric cargo bikes for delivery riders who need predictable maintenance windows.", "Our mission: Make transport fairer."],
+      "valueProposition": ["Delivery riders can plan around maintenance and keep working with predictable electric cargo bike service.", "Quality"],
+      "mission": ["We exist to keep delivery riders earning by reducing interruptions caused by maintenance.", "We offer brake checks, battery diagnostics and tire replacement."],
+      "vision": ["A city where repairable cargo bikes stay on the road and riders can depend on them for their livelihood.", "Harbor Repair is a company that services electric cargo bikes."],
+      "values": ["Repair first — We explain repair options before replacing parts.\nClarity — Show riders the trade-offs before they decide.", "TLDR is a real-time clipping and content acceleration platform. It helps broadcasters clip live video and share highlights faster."],
+      "personas": [[{"name":"Delivery riders","note":"They rely on electric cargo bikes for work and need a maintenance window they can plan around."}],[{"name":"Everyone","note":"They want the best service."}]],
+      "toneOfVoice": [["Plainspoken — open with the expected maintenance window, then explain any uncertainty.","Respectful — describe repair trade-offs without blaming the rider."],["Professional","Friendly","Clear"]],
+      "messagingPillars": [["Plan your shifts around a predictable maintenance window.","See the repair options before deciding whether to replace a part."],["Quality","Quality."]],
+      "contentGuidelines": [["Lead service updates with the expected maintenance window and give a next step when timing changes."],["We offer the best cargo bike service."]],
+      "keywords": [["electric cargo bikes","predictable maintenance windows"],["deep sea archaeology","vintage stamp collecting"]],
+      "dosAndDonts": [{"dos":["Explain repair options before recommending replacement."],"donts":["Promise a pickup time that the workshop has yet to confirm."]},{"dos":["Avoid explaining repair options."],"donts":[]}],
+      "brandVoiceExamples": [{"good":"Here are your repair options. Let’s go through the trade-offs before you decide.","avoid":"Obviously you need a replacement. Just approve the work."},{"good":"Use a friendly and professional tone.","avoid":"Avoid technical language."}]
+    }
+  },
+  "de": {
+    "description": "Hafenrad wartet elektrische Lastenräder für Lieferfahrer. Fahrer brauchen planbare Wartungszeiten. Wir erklären Reparaturmöglichkeiten vor dem Teiletausch. Unser Auftrag ist es, Lieferfahrern durch weniger Wartungsunterbrechungen das Einkommen zu sichern. Wir wünschen uns eine Stadt, in der reparierbare Lastenräder lange im Einsatz bleiben.",
+    "fields": {
+      "brandCore": ["Hafenrad wartet elektrische Lastenräder für Lieferfahrer, die planbare Wartungszeiten benötigen.", "Unsere Vision: Eine Stadt voller Lastenräder."],
+      "valueProposition": ["Planbare Wartungszeiten helfen Lieferfahrern, ihre Schichten rund um die Werkstatttermine zu organisieren.", "Qualität"],
+      "mission": ["Wir verkürzen Wartungsunterbrechungen, damit Lieferfahrer weiter ihren Lebensunterhalt verdienen können.", "Wir bieten Bremsprüfungen, Akkudiagnosen und Reifenwechsel an."],
+      "vision": ["Eine Zukunft, in der reparierbare Lastenräder lange im Einsatz bleiben und Lieferfahrer sich auf sie verlassen können.", "Hafenrad ist ein Unternehmen für die Wartung elektrischer Lastenräder."],
+      "values": ["Reparatur hat Vorrang — Wir erklären Reparaturmöglichkeiten vor dem Teiletausch.\nKlarheit — Zeige die Vor- und Nachteile, bevor Kunden entscheiden.", "TLDR ist eine Plattform für Echtzeit-Clips. Das Unternehmen bietet Funktionen für schnellere Videoclips."],
+      "personas": [[{"name":"Lieferfahrer","note":"Sie nutzen elektrische Lastenräder im Beruf und brauchen planbare Wartungszeiten für ihre Schichtplanung."}],[{"name":"Alle Kunden","note":"Sie möchten guten Service."}]],
+      "toneOfVoice": [["Direkt — beginne mit der erwarteten Wartungszeit und erkläre Abweichungen in einfachen Worten."],["Professionell","Freundlich","Klar"]],
+      "messagingPillars": [["Plane deine Schichten rund um klare Wartungszeiten.","Prüfe die Reparaturmöglichkeiten, bevor du dich für einen Teiletausch entscheidest."],["Innovation","Qualität"]],
+      "contentGuidelines": [["Nenne in Werkstattmeldungen zuerst die voraussichtliche Wartungszeit und dann den nächsten Schritt."],["Wir bieten den besten Service für elektrische Lastenräder."]],
+      "keywords": [["elektrische Lastenräder","planbare Wartungszeiten"],["antike Münzen","tropische Aquarien"]],
+      "dosAndDonts": [{"dos":["Erkläre Reparaturmöglichkeiten vor dem Teiletausch."],"donts":["Versprich keine Abholzeit ohne Bestätigung der Werkstatt."]},{"dos":["Vermeide Erklärungen zu Reparaturen."],"donts":[]}],
+      "brandVoiceExamples": [{"good":"Hier sind deine Reparaturmöglichkeiten. Wir gehen die Unterschiede mit dir durch.","avoid":"Du brauchst offensichtlich einen Ersatz. Erteile einfach den Auftrag."},{"good":"Verwende eine freundliche Sprache.","avoid":"Vermeide Fachjargon."}]
+    }
+  }
+}

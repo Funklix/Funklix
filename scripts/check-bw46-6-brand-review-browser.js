@@ -4,7 +4,7 @@ const { openFullBrandProfile } = require('./fixtures/home-browser');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright-core');
 const {EMAIL,clone}=require('./fixtures/bw36-13r5-local-runtime');
-const samples={brandCore:'Workshop repair experts',valueProposition:'Keep tools useful',toneOfVoice:['Clear','Kind'],messagingPillars:['Repair','Reuse'],keywords:['tools','repair'],contentGuidelines:['Explain clearly'],personas:[{name:'Workshop owners',note:'Need practical advice'}],dosAndDonts:{dos:['Explain'],donts:['Invent']},brandVoiceExamples:{good:'Let us repair it',avoid:'Miracle repairs'},brandAssets:{colors:['#123456'],typography:'Sans',references:['Workshop']},mission:'Repair access',vision:'Less waste',values:'Care'};
+const samples={brandCore:'Workshop repair experts',valueProposition:'Keep tools useful',toneOfVoice:['Clear','Kind'],messagingPillars:['Repair','Reuse'],keywords:['tools','repair'],contentGuidelines:['Explain clearly'],personas:[{name:'Workshop owners',note:'Need practical advice'}],dosAndDonts:{dos:['Explain'],donts:['Invent']},brandVoiceExamples:{good:'Let us repair it',avoid:'Miracle repairs'},brandAssets:{colors:['#123456'],typography:'Sans',references:['Workshop']},mission:'Repair access',vision:'Less waste',values:'Care — We explain the options before replacing a tool.'};
 (async()=>{
  fs.mkdirSync('work/bw46-6/screenshots',{recursive:true});
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
@@ -13,7 +13,7 @@ const samples={brandCore:'Workshop repair experts',valueProposition:'Keep tools 
   try{
    const p=f.page,key=k=>p.locator(`[data-profile-key="${k}"]`);let calls=0,native=0;
    p.on('dialog',()=>native++);
-   const handler=f.r.load('api/enrich-brand-profile.js').createHandler({getSessionUser:()=>({email:EMAIL}),fetch:async()=>{calls++;return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({fields:Object.fromEntries(Object.entries(samples).map(([key,value])=>[key,{value,classification:key==='brandCore'?'conflicting':'ai_interpretation',evidence:[{sourceId:'user',excerpt:'Fictional workshop description'}]}]))})}}]})};}});
+   const handler=f.r.load('api/enrich-brand-profile.js').createHandler({getSessionUser:()=>({email:EMAIL}),fetch:async()=>{calls++;return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({fields:Object.fromEntries(Object.entries(samples).map(([key,value])=>[key,{value:key==='values'&&language==='de'?'Sorgfalt — Wir erklären die Möglichkeiten vor dem Austausch.':value,classification:key==='brandCore'?'conflicting':'ai_interpretation',evidence:[{sourceId:'user',excerpt:'Fictional workshop description'}]}]))})}}]})};}});
    await p.route('**/api/enrich-brand-profile',async route=>{const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this;},json(v){this.body=clone(v);return this;}};await handler({method:'POST',body:route.request().postDataJSON()},res);await route.fulfill({status:res.statusCode,json:res.body});});
    await p.evaluate(language=>{state.uiLanguage=FunklixLanguage.setUiLanguage(language);translateInterface();openRegularBrandProfile();},language);await p.waitForFunction(()=>brandProfileController&&canonicalBrandDetail.status==='ready');
    await openFullBrandProfile(p);
