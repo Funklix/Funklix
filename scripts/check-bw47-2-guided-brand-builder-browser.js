@@ -10,6 +10,8 @@ const { sections } = require('../brand-enrichment-contract');
 const homeFixture = require('./fixtures/home-browser');
 const output = 'work/bw47-2/screenshots';
 const journeyOutput = 'work/bw47-3/screenshots';
+const personalityOutput = 'work/bw47-4/screenshots';
+const chapters = ['discover', 'brand_foundation', 'audience_offers', 'voice_messaging', 'brand_identity', 'brand_dna', 'brand_avatar', 'review'];
 const Y = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const quote = 'Northstar repairs hand tools for independent workshops.';
 const sourceUrl = 'https://northstar.example/';
@@ -148,14 +150,14 @@ async function runJourney(browser, language) {
     assert.equal(requests.length, 0);
     assert.deepEqual(await progress(), [0, 5]);
     const navigation = page.locator('.profile-builder-nav');
-    assert.equal(await navigation.getByRole('listitem').count(), 6);
+    assert.deepEqual(await navigation.locator('li > button').evaluateAll(buttons => buttons.map(button => button.dataset.chapter)), chapters);
     assert(await navigation.evaluate(nav => nav.previousElementSibling.matches('.profile-header') &&
       nav.getBoundingClientRect().bottom <= document.querySelector('.profile-section').getBoundingClientRect().top));
     assert.equal(await chapterState('discover'), 'explore');
     assert.equal(await chapterState('brand_identity'), 'optionalChapter');
     assert.equal(await chapterState('review'), 'reviewOpen');
     if (!de) await journeyShot('desktop-journey');
-    for (const step of ['review', 'brand_identity', 'voice_messaging', 'audience_offers', 'brand_foundation', 'discover']) {
+    for (const step of [...chapters].reverse()) {
       await key('builder-'+step).click();
       assert.equal(await key('builder-'+step).getAttribute('aria-current'), 'step');
     }
@@ -396,7 +398,15 @@ async function runJourney(browser, language) {
     for (const width of [1280, 768, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       for (const selector of ['.guided-brand-profile', '.profile-section', '.profile-builder-nav']) {
-        assert(await page.locator(selector).evaluate(node => node.scrollWidth <= node.clientWidth + 1), selector+' at '+width+'px');
+        const overflow = await page.locator(selector).evaluate(node => {
+          const edge = node.getBoundingClientRect().right;
+          return node.scrollWidth <= node.clientWidth + 1 ? null : {
+            client: node.clientWidth, scroll: node.scrollWidth,
+            children: [...node.querySelectorAll('*')].filter(child => child.getBoundingClientRect().right > edge + 1)
+              .slice(0, 8).map(child => [child.tagName, child.className, child.textContent.slice(0, 60), child.getBoundingClientRect().right - edge])
+          };
+        });
+        assert.equal(overflow, null, `${selector} at ${width}px: ${JSON.stringify(overflow)}`);
       }
     }
     assert.deepEqual(r.db.boards, snapshot);
@@ -410,6 +420,8 @@ async function runJourney(browser, language) {
 async function runViewer(browser) {
   const f = await homeFixture(browser)({ empty: true, prepare(r) {
     prepare(r, true);
+    r.db.brands[0].brand_core.brandDNA = { userApproved: true, primaryArchetype: 'Sage', secondaryArchetype: 'Creator',
+      avatar: { userApproved: true, imageUrl: '/scripts/fixtures/brand-avatar-original.png' } };
     r.db.brands[0].owner_email = 'another-owner@example.test';
     r.db.brandRole = 'viewer';
   } });
@@ -424,7 +436,270 @@ async function runViewer(browser) {
       assert.equal(await f.page.locator(`[data-builder-field="${key}"] .profile-builder-status`).getAttribute('data-journey-state'), 'saved');
     }
     assert.equal(await f.page.locator('.profile-builder-tools button, [data-profile-key^="suggest-"], [data-disclosure^="builder-edit:"], .profile-actions .fk-btn-primary').count(), 0);
+    for (const chapter of ['brand_identity', 'brand_dna', 'brand_avatar']) {
+      await f.page.locator(`[data-profile-key="builder-${chapter}"]`).click();
+      assert.equal(await f.page.locator('[data-profile-key="file"], [data-profile-key="Generate Brand DNA"], [data-profile-key="Generate Avatar"], [data-profile-key="Save Brand DNA"], [data-profile-key="Save Avatar"]').count(), 0);
+    }
+    await f.page.locator('[data-avatar-result="approved"] img').waitFor();
+    assert.equal(await f.page.evaluate(async () => {
+      const s = brandProfileController;
+      return [await s.generateDna(), await s.generateAvatar(), await s.acceptDna(), await s.acceptAvatar()].every(result => result === false);
+    }), true);
+    for (const endpoint of ['/api/discover-brand-dna', '/api/generate-brand-avatar']) {
+      const response = await f.r.request('POST', endpoint, { brandId: B, revision: 1 });
+      assert.equal(response.statusCode, 403);
+    }
+    await open(f, 'en', { id: B, workspace_id: W, section: 'Review' });
+    assert.deepEqual(await f.page.locator('.profile-coverage progress').evaluate(bar => [bar.value, bar.max]), [5, 5]);
   } finally {
+    await f.close();
+  }
+}
+
+async function runPersonalityJourney(browser) {
+  const f = await homeFixture(browser)({ empty: true, prepare: r => prepare(r) });
+  const { page, r } = f;
+  const key = id => page.locator(`[data-profile-key="${id}"]`);
+  const chapter = id => key('builder-'+id).click();
+  const state = id => key('builder-'+id).locator('.profile-journey-state').getAttribute('data-journey-state');
+  const idle = () => page.waitForFunction(() => !brandProfileController.busy());
+  const canonical = () => r.db.brands[0].brand_core;
+  const coverage = selector => page.locator(selector+' progress').evaluate(bar => [bar.value, bar.max, bar.getAttribute('aria-label')]);
+  const profileWrites = () => r.requests.filter(item => item.method === 'PUT' && item.path === '/api/brands/'+B);
+  const calls = [];
+  const snapshot = clone(r.db.boards);
+  const avatarUrl = 'https://example.test/generated-avatar.png';
+  const recoveryUrl = avatarUrl + '?image=unavailable';
+  let failDna = true, failAvatar = true, failImage = false;
+  for (const [kind, endpoint] of [['dna', '/api/discover-brand-dna'], ['avatar', '/api/generate-brand-avatar']]) {
+    await page.route('**'+endpoint, async route => {
+      const body = route.request().postDataJSON();
+      calls.push({ kind, body });
+      assert.equal(body.brandId, B);
+      if (kind === 'dna' && failDna || kind === 'avatar' && failAvatar) {
+        return route.fulfill({ status: 503, json: { error: 'Fixture provider failure' } });
+      }
+      const response = await r.request('POST', endpoint, body);
+      return route.fulfill({ status: response.statusCode, json: response.body });
+    });
+  }
+  for (const url of [avatarUrl, recoveryUrl]) await page.route(url, route => failImage ? route.fulfill({ status: 404, body: '' })
+    : route.fulfill({ path: path.join(__dirname, 'fixtures/brand-avatar-original.png'), contentType: 'image/png', headers: { 'Cache-Control': 'no-store' } }));
+  await page.route(/\/api\/brands\/[^/]+\/logo\?revision=\d+$/, async route => {
+    const url = new URL(route.request().url());
+    const response = await r.request('GET', url.pathname + url.search);
+    return Buffer.isBuffer(response.body) ? route.fulfill({ status: response.statusCode, contentType: 'image/png', body: response.body })
+      : route.fulfill({ status: response.statusCode, json: response.body });
+  });
+  const shot = async (name, target = '.profile-chapter-header') => {
+    await page.locator(target).evaluate(async element => {
+      await document.fonts.ready;
+      element.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    await page.screenshot({ path: `${personalityOutput}/${name}.png`, animations: 'disabled' });
+  };
+  try {
+    await open(f, 'en');
+    await shot('01-journey-overview', '.profile-header');
+    const emptyCoverage = await coverage('.profile-builder-nav');
+    await open(f, 'en', { id: B, workspace_id: W, section: 'Brand Assets' });
+    assert.deepEqual(await coverage('.profile-coverage'), emptyCoverage);
+    assert.equal(await page.locator('.profile-completion-ring').count(), 0);
+    assert.equal(await page.locator('[data-section-title]').textContent(), 'Brand Assets');
+    await key('open-guided-builder').click();
+    await chapter('brand_identity');
+    assert.equal(await page.locator('.profile-visual-empty').count(), 4);
+    await shot('03-brand-identity-empty');
+    await key('builder-continue').press('Enter');
+    assert.equal(await state('brand_dna'), 'dnaReady');
+    assert(await key('builder-brand_dna').evaluate(button => button.getAttribute('aria-current') === 'step'));
+    await key('builder-continue').click();
+    assert.equal(await state('brand_avatar'), 'avatarBlocked');
+    assert.equal(await key('Generate Avatar').count(), 0);
+    await key('builder-continue').click();
+    assert.equal(await page.locator('[data-review-chapter]').count(), 6);
+    for (const id of ['brand_avatar', 'brand_dna', 'brand_identity']) {
+      await key('builder-back').click();
+      assert.equal(await key('builder-'+id).getAttribute('aria-current'), 'step');
+    }
+    assert.deepEqual(calls, []);
+    assert.equal(profileWrites().length, 0);
+
+    await page.locator('[data-disclosure="journey-logo"] > summary').click();
+    await key('file').setInputFiles(path.join(__dirname, 'fixtures/bw47-4-northstar-logo.png'));
+    await key('Upload logo').click();
+    await idle();
+    await page.waitForFunction(() => document.querySelector('[data-brand-visual="logo"] img')?.naturalWidth > 0);
+    assert.equal(r.db.brands[0].logo_revision, 1);
+    assert.equal(await state('brand_identity'), 'optionalSaved');
+    await key('builder-edit-brandAssets').click();
+    await key('brandAssets-colors').fill('#623db5\n#2e2155\n#ece4ff');
+    await key('brandAssets-typography').fill('Inter');
+    await key('brandAssets-references').fill('https://northstar.example/guidelines\nProduct photography guide');
+    await key('builder-save-brandAssets').click();
+    await idle();
+    assert.deepEqual(canonical().brandAssets.colors, ['#623db5','#2e2155','#ece4ff']);
+    assert.equal(await page.locator('.profile-color-swatches li > span').count(), 3);
+    assert.match(await page.locator('[data-brand-visual="typography"]').innerText(), /Inter/);
+    assert.equal(await page.locator('[data-brand-visual="references"] a').getAttribute('href'), 'https://northstar.example/guidelines');
+    await page.locator('[data-disclosure="journey-logo"][open] > summary').click();
+    await shot('02-brand-identity-saved');
+    await chapter('brand_foundation');
+    await key('builder-edit-brandCore').click();
+    await key('Brand description').fill(quote);
+    await chapter('brand_dna');
+    assert(await page.locator('.profile-founder').isVisible());
+    await chapter('brand_foundation');
+    assert.equal(await key('Brand description').inputValue(), quote);
+    await key('builder-save-brandCore').click();
+    await idle();
+    const partialCoverage = await coverage('.profile-builder-nav');
+    assert.deepEqual(partialCoverage.slice(0, 2), [1, 5]);
+    await open(f, 'en', { id: B, workspace_id: W, section: 'Brand DNA' });
+    assert.deepEqual(await coverage('.profile-coverage'), partialCoverage);
+    assert(await key('dna-primaryArchetype').isVisible());
+    await key('open-guided-builder').click();
+    await chapter('brand_avatar');
+    await key('avatar-open-dna').press('Enter');
+    assert(await page.locator('[data-section-title]').evaluate(title => title === document.activeElement));
+    await shot('04-brand-dna-start');
+    await key('Generate Brand DNA').click();
+    assert.deepEqual(calls, [], 'Founder Story preflight waits for a user choice');
+    assert(await key('Continue anyway').isVisible());
+    await key('Continue anyway').click();
+    await idle();
+    assert.equal(await state('brand_dna'), 'attention');
+    assert.match(await page.locator('.profile-feedback').textContent(), /generation failed/);
+    failDna = false;
+    await key('Continue anyway').click();
+    await idle();
+    assert.equal(await state('brand_dna'), 'draft');
+    assert.equal(await state('brand_avatar'), 'avatarBlocked');
+    assert.notEqual(canonical().brandDNA?.userApproved, true);
+    assert.deepEqual(await page.locator('.profile-archetype-cards h4').allTextContents(), ['Sage', 'Creator']);
+    assert.doesNotMatch(await page.locator('.profile-personality-result').textContent(), /90%|80%/);
+    await page.locator('[data-disclosure="journey-dna-evidence:draft"] > summary').press('Enter');
+    assert.match(await page.locator('[data-disclosure="journey-dna-evidence:draft"]').innerText(), /Local reasoning/);
+    await shot('05-brand-dna-draft');
+    await page.locator('[data-disclosure="journey-dna-reflection"] > summary').press('Enter');
+    await key('dna-positioning').fill('Hands-on guide for independent workshops');
+    await chapter('review');
+    assert(await key('journey-review:Drafts to review:brand_dna').isVisible());
+    assert.equal(await page.locator('[data-review-chapter="brand_dna"] [data-journey-state=approved]').count(), 0);
+    await key('journey-review:Drafts to review:brand_dna').click();
+    assert.equal(await key('dna-positioning').inputValue(), 'Hands-on guide for independent workshops');
+    await key('Save Brand DNA').click();
+    await idle();
+    assert.equal(canonical().brandDNA.userApproved, true);
+    assert.equal(canonical().brandDNA.primaryConfidence, 90);
+    assert.equal(canonical().brandDNA.positioning, 'Hands-on guide for independent workshops');
+    assert.equal(profileWrites().at(-1).body.operation, 'accept_dna');
+    assert.equal(await state('brand_dna'), 'approved');
+    assert.equal(await state('brand_avatar'), 'avatarReady');
+    assert(await page.locator('[data-section-title]').evaluate(title => title === document.activeElement));
+    await shot('06-brand-dna-approved');
+
+    await chapter('brand_avatar');
+    await key('Avatar direction').fill('Warm workshop lighting, violet apron');
+    await shot('07-brand-avatar-create');
+    await key('Generate Avatar').click();
+    await idle();
+    assert.equal(await state('brand_avatar'), 'attention');
+    failAvatar = false;
+    await key('Generate Avatar').click();
+    await idle();
+    assert.equal(calls.at(-1).body.optionalUserDirection, 'Warm workshop lighting, violet apron');
+    await page.waitForFunction(() => document.querySelector('[data-avatar-result="draft"] img')?.naturalWidth > 0);
+    assert.equal(await state('brand_avatar'), 'draft');
+    assert.equal(canonical().brandDNA.avatar, undefined);
+    await shot('08-brand-avatar-draft');
+    const external = await r.request('GET', '/api/brands/'+B);
+    const { command } = require('../brand-write-contract');
+    const changed = await r.request('PUT', '/api/brands/'+B, command(external.body, { name: external.body.name, brand_core: { ...canonical(), valueProposition: 'Extend the useful life of workshop tools.' } }, W));
+    assert.equal(changed.statusCode, 200);
+    await key('Save Avatar').click();
+    await idle();
+    assert.equal(await state('brand_avatar'), 'attention');
+    assert.equal(canonical().brandDNA.avatar, undefined);
+    await key('Reload latest Brand').click();
+    await idle();
+    assert(await page.locator('[data-avatar-result="draft"] img').isVisible());
+    assert(await key('Save Avatar').isDisabled());
+    await key('Regenerate Avatar').click();
+    await idle();
+    await key('Save Avatar').click();
+    await idle();
+    assert.equal(profileWrites().at(-1).body.operation, 'accept_avatar');
+    assert.equal(canonical().brandDNA.avatar.userApproved, true);
+    assert.equal(await state('brand_avatar'), 'approved');
+    await page.waitForFunction(() => document.querySelector('[data-avatar-result="approved"] img')?.naturalWidth > 0);
+    await shot('09-brand-avatar-approved');
+    const approvedAvatar = clone(canonical().brandDNA.avatar);
+    await chapter('brand_dna');
+    await key('Generate Brand DNA').click();
+    await key('Continue anyway').click();
+    await idle();
+    await key('Save Brand DNA').click();
+    await idle();
+    assert.deepEqual(canonical().brandDNA.avatar, approvedAvatar);
+
+    failImage = true;
+    canonical().brandDNA.avatar.imageUrl = recoveryUrl;
+    r.db.brands[0].revision++;
+    await open(f, 'en', { id: B, workspace_id: W, section: 'Brand Avatar', brainProposal: true });
+    assert.equal(await page.locator('[data-section-title]').textContent(), 'Brand Avatar');
+    await key('open-guided-builder').click();
+    await chapter('brand_avatar');
+    const retry = key('retry-journey-avatar-saved');
+    await retry.waitFor();
+    assert.equal(await state('brand_avatar'), 'attention');
+    failImage = false;
+    await retry.press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-avatar-result="approved"] img')?.naturalWidth > 0);
+    assert.equal(await state('brand_avatar'), 'approved');
+    assert.equal(canonical().brandDNA.avatar.imageUrl, recoveryUrl);
+    await chapter('review');
+    await page.waitForFunction(() => document.querySelector('[data-review-chapter="brand_avatar"] img')?.naturalWidth > 0);
+    assert.match(await page.locator('[data-review-chapter="brand_dna"]').innerText(), /Approved.*Sage/s);
+    await shot('10-journey-review');
+    await page.reload();
+    await page.waitForFunction(() => state.workspaceCatalog.status === 'ready');
+    await open(f, 'en', { id: B, workspace_id: W });
+    await chapter('brand_identity');
+    assert.equal(await page.locator('.profile-color-swatches li > span').count(), 3);
+    assert.equal(await page.locator('[data-brand-visual="logo"] img').getAttribute('src'), `/api/brands/${B}/logo?revision=1`);
+    await open(f, 'en', { id: Y, workspace_id: W });
+    await chapter('brand_identity');
+    assert.equal(await page.locator('.profile-color-swatches li > span').count(), 0);
+    assert.equal(await page.locator('[data-brand-visual="logo"] img').count(), 0);
+    assert.equal(await state('brand_avatar'), 'avatarBlocked');
+    await open(f, 'de', { id: B, workspace_id: W });
+    await page.setViewportSize({ width: 375, height: 1000 });
+    await chapter('brand_avatar');
+    assert.equal(await page.locator('[data-section-title]').textContent(), 'Lerne deine Marke kennen ✨');
+    await shot('11-german-mobile', '.profile-builder-nav');
+    for (const width of [1440, 768, 320]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const id of chapters) {
+        await chapter(id);
+        for (const selector of ['.guided-brand-profile', '.profile-section', '.profile-builder-nav']) {
+          assert(await page.locator(selector).evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${selector} ${id} at ${width}px`);
+        }
+      }
+    }
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    await chapter('brand_avatar');
+    assert.equal(await key('builder-brand_avatar').evaluate(node => getComputedStyle(node).outlineStyle), 'solid');
+    await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await chapter('brand_dna');
+    await shot('12-dark-mode', '.profile-builder-nav');
+    assert.deepEqual(calls.map(call => call.kind), ['dna', 'dna', 'avatar', 'avatar', 'avatar', 'dna'], 'Every personality inference request came from an explicit action');
+    assert.deepEqual(r.db.boards, snapshot);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    f.writes.length = 0;
     await f.close();
   }
 }
@@ -455,6 +730,12 @@ async function runNativeZoom() {
     await f.page.locator('[data-builder-field="brandCore"] [data-disclosure="builder-edit:brandCore"] > summary').focus();
     await f.page.keyboard.press('Enter');
     assert(await f.page.locator('[data-profile-key="Brand description"]').isVisible());
+    for (const chapter of ['brand_identity', 'brand_dna', 'brand_avatar', 'review']) {
+      await f.page.locator(`[data-profile-key="builder-${chapter}"]`).press('Enter');
+      for (const selector of ['.guided-brand-profile', '.profile-section', '.profile-builder-nav']) {
+        assert(await f.page.locator(selector).evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${selector} ${chapter} at 200%`);
+      }
+    }
   } finally {
     if (f) await f.close();
     if (context) await context.close();
@@ -465,13 +746,15 @@ async function runNativeZoom() {
 (async () => {
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(journeyOutput, { recursive: true });
+  fs.mkdirSync(personalityOutput, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
   try {
     for (const language of ['en', 'de']) await runJourney(browser, language);
     await runViewer(browser);
+    await runPersonalityJourney(browser);
   } finally {
     await browser.close();
   }
   await runNativeZoom();
-  console.log('BW-47.2/47.3 browser PASS: Brand Journey, authoritative field states, coaching, scoped inference, protected review, read-only access, editing/reload, snapshot isolation and responsive keyboard flow.');
+  console.log('BW-47.2–47.4 browser PASS: eight chapters, shared progress, visual assets, DNA and Avatar, protected reviews, read-only access, reload, snapshot isolation and responsive keyboard flow.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
