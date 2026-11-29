@@ -44,7 +44,7 @@ module.exports = async function handler(req, res) {
       return res.status(200).json(serializeBrand(brand, access));
     }
 
-    const outcome = await write({ db: pool, user, brandId: id, input: req.body, token: req.headers?.['x-brand-review'] });
+    const outcome = await write({ db: pool, user, brandId: id, input: req.body, token: req.headers?.['x-brand-review'], discoveryId: req.headers?.['x-brand-discovery'] });
     const { access } = await getBrandAccess(id, user);
     return res.status(200).json({ ...serializeBrand(outcome.brand, access), contract: 'canonical-brand-write/v1', mutation_id: outcome.mutation_id, event_id: outcome.event_id, replay: outcome.replay });
   } catch (error) {

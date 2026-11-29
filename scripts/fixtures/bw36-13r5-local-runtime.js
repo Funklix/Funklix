@@ -102,7 +102,7 @@ function runtime(options = {}) {
       if (relative === 'api/_document-records.js') return { pool, ensureDocumentTables: async () => {} };
       if (relative === 'api/_document-storage.js') return { deletePrivate: async () => { throw new Error('Document operations forbidden'); } };
       if (relative === 'api/_website-retrieval.js') { const real = localRequire(name); return { ...real, retrieveWebsiteText: async () => clone(website) }; }
-      if (relative === 'api/_website-image-retrieval.js') { const real = localRequire(name); return { ...real, retrievePublicImage: async () => ({ buffer: png, mimeType: 'image/png', url: 'https://example.test/logo.png' }) }; }
+      if (relative === 'api/_website-image-retrieval.js') { const real = localRequire(name); return { ...real, retrievePublicImage: async () => ({ buffer: db.fixtureLogo || png, mimeType: 'image/png', url: 'https://example.test/logo.png' }) }; }
       const result = load(relative);
       if (relative === 'api/_brands-storage.js') return { ...result, ensureBrandsTable: async () => {} };
       return result;

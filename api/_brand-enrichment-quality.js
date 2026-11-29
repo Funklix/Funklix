@@ -148,6 +148,7 @@ const specs=Object.freeze(Object.fromEntries(Object.entries({
   }
 }).map(([key,spec])=>[key,Object.freeze(spec)])));
 function scope(input){
+ if(input.discovery==='website-first' && input.action==='draft' && !input.field && !input.section && !input.targetFields) return c.onboardingFields;
  if(input.section!==undefined){
   if(!Object.hasOwn(c.sections,input.section)||!Array.isArray(input.targetFields)||!input.targetFields.length||new Set(input.targetFields).size!==input.targetFields.length||input.targetFields.some(k=>!c.sections[input.section].includes(k))||input.field&&!input.targetFields.includes(input.field)||input.action==='questions'&&!input.field)throw Object.assign(new Error('INVALID_INPUT'),{code:'INVALID_INPUT',status:422});
   if(input.field&&input.targetFields.length!==1)throw Object.assign(new Error('INVALID_INPUT'),{code:'INVALID_INPUT',status:422});

@@ -140,25 +140,83 @@
       if (!brandActionAllowed() || !canRename(model.workspace)) return;
       const workspaceId = model.workspace.id, id = root.crypto.randomUUID();
       if (activeSurface()) close(false);
-      dialog = doc.createElement('form'); dialog.id = 'brand-create-dialog'; dialog.className = 'workspace-rename-dialog'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'brand-create-title');
-      const title = doc.createElement('h2'); title.id = 'brand-create-title'; title.textContent = t('createBrand');
-      const label = doc.createElement('label'); label.textContent = t('brandName'); const input = doc.createElement('input'); input.name = 'brand-name'; input.maxLength = 160; input.autocomplete = 'off'; label.append(input);
-      const status = doc.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+      const translate = key => root.FunklixLanguage.t(key, options.language());
+      let manual = false;
+      dialog = doc.createElement('form');
+      dialog.id = 'brand-create-dialog';
+      dialog.className = 'workspace-rename-dialog creation-start-dialog';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'brand-create-title');
+      const title = doc.createElement('h2');
+      title.id = 'brand-create-title';
+      const label = doc.createElement('label'), labelText = doc.createElement('span');
+      const input = doc.createElement('input');
+      label.append(labelText, input);
+      const status = doc.createElement('p');
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
       const actions = doc.createElement('div'); actions.className = 'workspace-rename-actions';
-      const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'fk-btn fk-btn-ghost'; cancel.textContent = t('cancel');
-      const submit = doc.createElement('button'); submit.type = 'submit'; submit.className = 'fk-btn fk-btn-primary'; submit.textContent = t('createBrand');
-      actions.append(cancel, submit); dialog.append(title, label, status, actions); doc.body.append(dialog); surface = dialog; returnFocus = origin; position(dialog, origin, 320, true); input.focus();
+      const cancel = doc.createElement('button');
+      cancel.type = 'button'; cancel.className = 'fk-btn fk-btn-ghost'; cancel.textContent = t('cancel');
+      const alternate = doc.createElement('button');
+      alternate.type = 'button'; alternate.className = 'fk-btn fk-btn-ghost';
+      const submit = doc.createElement('button');
+      submit.type = 'submit'; submit.className = 'fk-btn fk-btn-primary';
+      function copy() {
+        title.textContent = translate(manual ? 'Start with a brand name' : 'Let’s bring your brand to life ✨');
+        labelText.textContent = manual ? t('brandName') : translate('Your website');
+        input.name = manual ? 'brand-name' : 'brand-website';
+        input.maxLength = manual ? 160 : 2048;
+        input.autocomplete = manual ? 'organization' : 'url';
+        input.inputMode = manual ? 'text' : 'url';
+        input.placeholder = manual ? '' : 'example.com';
+        submit.textContent = manual ? t('createBrand') : translate('Discover my brand');
+        alternate.textContent = translate(manual ? 'Start with a website' : 'I don’t have a website');
+      }
+      copy();
+      actions.append(cancel, alternate, submit);
+      dialog.append(title, label, status, actions);
+      doc.body.append(dialog); surface = dialog; returnFocus = origin;
+      position(dialog, origin, 380, true); input.focus();
       const dismiss = () => { if (!pending) close(); };
       cancel.addEventListener('click', dismiss);
-      dialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(); } if (event.key === 'Tab') { const next = event.shiftKey && doc.activeElement === input ? submit : !event.shiftKey && doc.activeElement === submit ? input : null; if (next) { event.preventDefault(); next.focus(); } } });
+      alternate.addEventListener('click', () => {
+        manual = !manual; input.value = ''; status.textContent = ''; copy(); input.focus();
+      });
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(); }
+        if (event.key !== 'Tab') return;
+        const next = event.shiftKey && doc.activeElement === input ? submit : !event.shiftKey && doc.activeElement === submit ? input : null;
+        if (next) { event.preventDefault(); next.focus(); }
+      });
       dialog.addEventListener('submit', async event => {
-        event.preventDefault(); if (pending || !brandActionAllowed() || model.workspace?.id !== workspaceId || !canRename(model.workspace)) return;
-        const checked = root.FunklixWorkspaceName.validateWorkspaceName(input.value);
-        const name = checked.ok ? checked.name : '';
-        if (!name || name.length > 160 || /[\u0000-\u001f\u007f]/.test(input.value)) { status.textContent = t('enterName'); input.focus(); return; }
-        pending = true; input.disabled = submit.disabled = cancel.disabled = true;
-        try { await options.onCreateBrand?.({ contract: 'brand_creation_v1', id, workspace_id: workspaceId, name }); pending = false; close(false); }
-        catch (error) { pending = false; input.disabled = submit.disabled = cancel.disabled = false; status.textContent = t(error?.code === 'IDEMPOTENCY_CONFLICT' ? 'brandConflict' : error?.code === 'AUTHENTICATION_REQUIRED' ? 'expired' : ['PERMISSION_DENIED','IDENTITY_UNAVAILABLE'].includes(error?.code) ? 'brandDenied' : error?.code === 'WORKSPACE_NOT_FOUND' ? 'missingWorkspace' : error?.code === 'DATABASE_UNAVAILABLE' ? 'database' : error?.code === 'RESPONSE_INVALID' ? 'invalidResponse' : error?.code === 'INVALID_REQUEST' ? 'enterName' : 'createBrandFailed'); input.focus(); }
+        event.preventDefault();
+        if (pending || !brandActionAllowed() || model.workspace?.id !== workspaceId || !canRename(model.workspace)) return;
+        let name, website = '';
+        if (manual) {
+          const checked = root.FunklixWorkspaceName.validateWorkspaceName(input.value);
+          name = checked.ok ? checked.name : '';
+          if (!name || name.length > 160 || /[\u0000-\u001f\u007f]/.test(input.value)) { status.textContent = t('enterName'); input.focus(); return; }
+        } else {
+          try { website = root.FunklixBrandProfileSetup.website(input.value); }
+          catch { status.textContent = translate('Enter a valid public HTTPS website.'); input.focus(); return; }
+          name = translate('New brand');
+        }
+        pending = true;
+        input.disabled = submit.disabled = cancel.disabled = alternate.disabled = true;
+        try {
+          await options.onCreateBrand?.({ contract: 'brand_creation_v1', id, workspace_id: workspaceId, name }, { website, manual });
+          pending = false; close(false);
+        } catch (error) {
+          pending = false;
+          input.disabled = submit.disabled = cancel.disabled = alternate.disabled = false;
+          status.textContent = t(error?.code === 'IDEMPOTENCY_CONFLICT' ? 'brandConflict' : error?.code === 'AUTHENTICATION_REQUIRED' ? 'expired'
+            : ['PERMISSION_DENIED', 'IDENTITY_UNAVAILABLE'].includes(error?.code) ? 'brandDenied' : error?.code === 'WORKSPACE_NOT_FOUND' ? 'missingWorkspace'
+            : error?.code === 'DATABASE_UNAVAILABLE' ? 'database' : error?.code === 'RESPONSE_INVALID' ? 'invalidResponse'
+            : error?.code === 'INVALID_REQUEST' ? 'enterName' : 'createBrandFailed');
+          input.focus();
+        }
       });
     }
     function openRename(item,origin){
@@ -221,7 +279,7 @@
     createAction.addEventListener('click',()=>openCreate(createAction));
     nodes['workspace-context-options'].addEventListener('click',event=>selectFrom(event,'workspace'));nodes['brand-selector-options'].addEventListener('click',event=>selectFrom(event,'brand'));nodes['workspace-context-popover'].addEventListener('keydown',event=>keyboard(event,nodes['workspace-context-popover']));nodes['brand-selector-options'].addEventListener('keydown',event=>keyboard(event,nodes['brand-selector-options']));
     doc.addEventListener('keydown',event=>{if(event.key==='Escape'&&activeSurface()&&!pending){event.preventDefault();close();}});doc.addEventListener('pointerdown',event=>{if(activeSurface()&&!pending&&surface!==dialog&&!surface.contains(event.target)&&!host.contains(event.target)){outsideFocus=returnFocus;close(false);}});doc.addEventListener('click',()=>{const target=outsideFocus;outsideFocus=null;if(target?.isConnected&&!activeSurface())target.focus();});doc.addEventListener('scroll',updatePosition,true);root.addEventListener?.('resize',updatePosition);root.visualViewport?.addEventListener?.('resize',updatePosition);root.ResizeObserver&&new root.ResizeObserver(updatePosition).observe(host);
-    return Object.freeze({render,close,openManagement,openBrandManagement,openCreate:(origin)=>{if(host.dataset.status==='ready'&&!host.hidden)openCreate(origin);},openBrand:()=>openSelector('brand',nodes['workspace-brand-trigger']),getModel:()=>model,updatePosition});
+    return Object.freeze({render,close,openManagement,openBrandManagement,openCreate:(origin)=>{if(host.dataset.status==='ready'&&!host.hidden)openCreate(origin);},openBrandCreate: origin => beforeBrandAction(() => openBrandCreate(origin)),openBrand:()=>openSelector('brand',nodes['workspace-brand-trigger']),getModel:()=>model,updatePosition});
   }
   root.FunklixWorkspaceSidebar=Object.freeze({STRINGS,words,derive,filterBoards,safeAvatar,brandCountLabel,placement,create});
 }(typeof globalThis!=='undefined'?globalThis:window));

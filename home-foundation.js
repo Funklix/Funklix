@@ -655,6 +655,12 @@
       if (['owner', 'admin'].includes(m.workspace.role)) brandActions.append(placed('Manage Brands', 'brands', '', 'header'));
       brandControls.append(brandActions);
       hero.append(brandControls);
+      if (!m.workspace.brands.length && ['owner', 'admin'].includes(m.workspace.role) && actions.brandCreate) {
+        const start = button('Start with a website', 'brand-create');
+        start.className = 'fk-btn fk-btn-primary';
+        host.append(message('Let’s bring your brand to life ✨',
+          'Start with your website. We’ll explore your business and prepare your first brand insights.', start));
+      }
       host.append(livingWorkspace(c, m));
       const details = node('div', 'home-details-heading');
       const detailsTitle = node('h2', '', t('Workspace details')); detailsTitle.id = 'home-details-title'; details.append(detailsTitle); host.append(details);
@@ -879,7 +885,8 @@
       else if (action === 'retry') actions.retry();
       else if (m.ready && action === 'workspace-create') actions.workspaceCreate(target);
       else if (m.workspace) {
-        if (action === 'message-next' || action === 'message-previous') {
+        if (action === 'brand-create' && !m.workspace.brands.length && ['owner', 'admin'].includes(m.workspace.role)) actions.brandCreate?.(target);
+        else if (action === 'message-next' || action === 'message-previous') {
           const messages = contextualMessages(c, rows, learning, learningStatus);
           const selected = presentationMessage(messages, livingSignals(c, rows, learning, learningStatus), messageKey);
           const index = messages.indexOf(selected);

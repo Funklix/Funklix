@@ -21,6 +21,18 @@
     ['brand_avatar', 'Brand Avatar', 'Give your brand’s personality a face and bring it into your team’s world.', 6],
     ['review', 'Review & Continue', 'Review drafts or continue with what you have saved.', 10]
   ];
+  const CREATION_PHASES = [
+    ['Meet your brand', '🌍'], ['Get to know your brand', '💡'], ['Discover its DNA', '🧬'],
+    ['Bring it to life', '✨'], ['Create together', '🚀']
+  ];
+  const ONBOARDING_GROUPS = ['brand_foundation', 'audience_offers', 'voice_messaging'];
+  const savedWebsite = brand => brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || '';
+  function creationStart(brand) {
+    const core = brand.brand_core || {};
+    const moduleContent = Array.isArray(core.customTiles) ? core.customTiles.map(tile => tile?.content) : [];
+    return core.brandDNA?.userApproved === true || meaningful([core.brandCore, core.valueProposition, core.personas,
+      core.toneOfVoice, core.messagingPillars, core.offers, moduleContent]) ? 1 : 0;
+  }
   const FIELD_HELP = {
     brandCore: 'Explain what your brand does and who it serves.',
     valueProposition: 'Describe the outcome customers get from choosing you.',
@@ -214,15 +226,20 @@
     let alive = true, flight = null;
     const pendingWrite = {};
     let pendingLogo = null;
-    let brainDraft = null, enrichmentController = null;
+    let brainDraft = null, enrichmentController = null, discoveryLoad = null;
     const enrichmentTiles = new WeakMap();
     const initialStep = BUILDER.find(([id]) => id === options.initialBuilder);
     const state = {
       brand: options.brand, name: options.brand.name, core: clone(options.brand.brand_core),
       website: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '',
       builder: initialStep?.[0] || (options.initialSection ? null : 'discover'), editField: null,
+      discovery: clone(options.pendingData?.discovery || null),
+      creationPhase: options.creationJourney ? options.pendingData?.creationPhase ?? creationStart(options.brand) : null,
+      creationManual: options.creationManual === true || options.pendingData?.creationManual === true,
+      creationName: options.pendingData?.creationName ?? '',
+      creationRescan: false, discoveryError: '', discovering: false,
       discoveryDraft: options.pendingData?.discoveryDraft === true, revisionConflict: false,
-      research: clone(options.pendingData?.research || null), researchEntry: { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
+      research: clone(options.pendingData?.research || null), researchEntry: options.creationJourney && options.pendingData?.creationInput ? clone(options.pendingData.creationInput) : { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
       enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
@@ -340,7 +357,9 @@
         command.changes.push({path,action:exists?'replace':'add',expected:exists?{exists:true,value:previous.brand_core[enrichment.KEY]}:{exists:false},value:draft.brand_core[enrichment.KEY]});
       }
       if (operation === 'domain_fill') for (const change of command.changes) change.action = 'fill_empty';
-      const result = await writes.submit({ fetchImpl, brandId: previous.id, command, pending: pendingWrite, current, requireReview: !!review?.section,
+      const result = await writes.submit({ fetchImpl, brandId: previous.id, command, pending: pendingWrite, current,
+        discoveryId: (atomicEvidence || review?.identity) && state.discovery?.revision === previous.revision && !state.discovery.stale ? state.discovery.id : null,
+        requireReview: !!review?.section || !!review?.identity || atomicEvidence && state.creationPhase !== null,
         confirmReview: review && options.confirmEnrichmentReview ? (message, preview) => options.confirmEnrichmentReview(preview, { ...review, previous, command }) : options.confirmReview || root.confirm?.bind(root) });
       if (!current()) return null;
       return result;
@@ -468,7 +487,125 @@
       });
     }
     // Explicit BW-46.2 workflow: no empty-field automatic adoption.
-    function enrichProfile(input = {}, { guided = false, discovery = false } = {}) {
+    function discoveryEndpoint() {
+      return '/api/brands/'+state.brand.id+'/discovery?'+new URLSearchParams({
+        workspaceId: captured.workspaceId, revision: String(state.brand.revision)
+      });
+    }
+    function updateDiscovery(record, research, candidate = record?.candidate) {
+      if (!object(record) || !Number.isSafeInteger(record.revision)) return;
+      const { draft, candidate: logo, ...details } = record;
+      const reference = logo ? { status: logo.status, candidate_url: logo.candidate_url, mime_type: logo.mime_type, image_sha256: logo.image_sha256 } : null;
+      state.discovery = { ...details, candidate: reference, ...(research ? { research } : {}), originId: record.originId || draft?.originId };
+      state.creationName = record.review?.name === 'accepted' ? state.brand.name : record.identity?.name || state.brand.name;
+      if (record.domain) state.researchEntry.domain = record.domain;
+      if (research) state.research = research;
+      state.candidate = !record.stale && !record.review?.logo && validCandidate(candidate)
+        ? { ...candidate, discoveryDomain: record.domain } : null;
+    }
+    async function loadDiscovery() {
+      if (!current() || state.readOnly || state.discovery || state.pending || discoveryLoad) return;
+      const revision = state.brand.revision;
+      const controller = new AbortController();
+      discoveryLoad = controller;
+      try {
+        const result = await jsonRequest(discoveryEndpoint(), 'GET', undefined, controller.signal);
+        if (!result?.response.ok || state.pending || state.discovery || state.readOnly || revision !== state.brand.revision) return;
+        const record = result.payload?.discovery;
+        if (!record) return;
+        updateDiscovery(record, record.research);
+        const draft = record.draft;
+        if (draft?.version === enrichment.VERSION && draft.revision === revision && !state.enrichment) {
+          const reviewed = state.brand.brand_core[enrichment.KEY]?.fields || {};
+          draft.fields = Object.fromEntries(Object.entries(draft.fields).filter(([key, field]) =>
+            reviewed[key]?.originId !== field.originId));
+          state.enrichment = draft;
+          for (const item of draft.questions) {
+            state.questionByField[item.id] ||= { field: item.id, language: draft.language, items: [item], answers: {} };
+          }
+        }
+        if (!record.domain) state.creationManual = true;
+        changed();
+      } catch { /* Saved Brand Profile remains available independently of discovery. */ }
+      finally { discoveryLoad = null; }
+    }
+    function discover(input, { replace = false } = {}) {
+      if (!current() || state.readOnly || state.pending) return Promise.resolve(false);
+      discoveryLoad?.abort();
+      if (input.domainUrl && !state.researchEntry.domain) state.researchEntry.domain = input.domainUrl;
+      state.discoveryError = '';
+      state.discovering = true;
+      return enrichProfile({ ...input, discovery: 'website-first' }, { guided: true, discovery: true, onboarding: true, replace })
+        .finally(() => { state.discovering = false; changed(); });
+    }
+    function cancelDiscovery() {
+      if (!state.discovering || !enrichmentController) return false;
+      state.discoveryError = 'Research was interrupted. Your inputs are retained. Retry when ready.';
+      enrichmentController.abort();
+      return true;
+    }
+    function changeDiscovery(action) {
+      return run(action === 'initials' ? 'Saving your review…' : 'Checking the logo preview…', async () => {
+        const record = state.discovery;
+        if (!record || record.stale || record.revision !== state.brand.revision) return false;
+        if (!record.id && action === 'initials') {
+          state.candidate = null; record.review.logo = 'initials'; return true;
+        }
+        if (!record.id || !current()) return false;
+        const result = await jsonRequest(discoveryEndpoint(), 'POST', { action, discoveryId: record.id });
+        if (!result?.response.ok) {
+          state.message = action === 'preview_logo' ? 'The logo preview is unavailable. You can upload a logo or continue with initials.' : 'Your choice could not be saved. Try again.';
+          return false;
+        }
+        if (action === 'initials') {
+          record.review.logo = 'initials';
+          state.candidate = null;
+        } else if (validCandidate(result.payload?.candidate)) {
+          state.candidate = { ...result.payload.candidate, discoveryDomain: record.domain };
+        }
+        return true;
+      });
+    }
+    function approveIdentity(part) {
+      return run('Saving Brand Profile…', async () => {
+        const previous = state.brand, record = state.discovery;
+        if (state.revisionConflict || record?.stale || record && record.revision !== previous.revision) {
+          state.message = 'These discoveries use an earlier Brand Profile. Refresh research to review new suggestions.';
+          return false;
+        }
+        if (contentDirty()) { state.message = 'Save your profile edits before deciding on suggestions.'; return false; }
+        const name = part === 'name' ? (state.creationName || previous.name).trim() : previous.name;
+        if (!name || name.length > 160 || /[\u0000-\u001f\u007f]/.test(name)) {
+          state.message = 'Enter a Brand name between 1 and 160 characters.'; return false;
+        }
+        const core = part === 'website' ? { ...previous.brand_core, brandAssets: { ...previous.brand_core.brandAssets, domain: record.domain }} : previous.brand_core;
+        const draft = { name, brand_core: core };
+        if (name === previous.name && writes.equal(core, previous.brand_core)) return true;
+        let result;
+        try { result = await canonicalMutation(previous, draft, 'profile_edit', false, { identity: part }); }
+        catch (error) {
+          if (error.message !== 'REVIEW_CANCELLED') throw error;
+          state.message = 'Review canceled. Your drafts are retained.';
+          return false;
+        }
+        if (!result?.response.ok) {
+          if (result) state.message = errorText(result.response, 'The save was not confirmed. Your inputs are retained. Retry safely.', result.payload);
+          return false;
+        }
+        const confirmed = await verifyBrand();
+        if (!confirmed || confirmed.revision !== previous.revision + 1 || confirmed.name !== name || !writes.equal(confirmed.brand_core, core)) {
+          state.syncRequired = true; state.message = 'Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.'; return false;
+        }
+        state.brand = confirmed; state.name = confirmed.name; state.core = editableCore(confirmed.brand_core);
+        state.website = savedWebsite(confirmed); baseline = draftSignature();
+        if (state.enrichment?.revision === previous.revision && record && record.revision === previous.revision) state.enrichment.revision = confirmed.revision;
+        if (record) { record.revision = confirmed.revision; record.review[part] = 'accepted'; }
+        state.message = 'Brand Profile saved';
+        try { await onSave(confirmed); } catch { state.reconciliationWarning = true; }
+        return true;
+      });
+    }
+    function enrichProfile(input = {}, { guided = false, discovery = false, onboarding = false, replace = false } = {}) {
       const sectionRequest = guided && !discovery;
       const failed = sectionRequest ? 'Suggestions could not be prepared. Try again or continue editing.' : 'The research request could not be completed. Your inputs are retained. Retry or continue manually.';
       const action = input.action || 'draft';
@@ -481,10 +618,10 @@
         }
         if (contentDirty()) return fail('Save Brand Profile before enrichment.');
         const revision = state.brand.revision;
-        const scoped = input.targetFields || (field ? [field] : Object.keys(enrichment.validators));
+        const scoped = input.targetFields || (field ? [field] : onboarding ? enrichment.onboardingFields : Object.keys(enrichment.validators));
         const previous = state.enrichment?.revision === revision ? state.enrichment : null;
         const refining = guided && action === 'suggest' && (input.answers || []).some(entry => entry.answer.trim());
-        if (guided && action !== 'questions' && !refining && scoped.some(key => enrichment.isSuggestion(previous?.fields[key]))) {
+        if (guided && action !== 'questions' && !refining && !(onboarding && replace) && scoped.some(key => (onboarding ? enrichment.isReviewItem : enrichment.isSuggestion)(previous?.fields[key]))) {
           return fail('Review or discard the current draft before generating again.');
         }
         const controller = new AbortController();
@@ -502,7 +639,11 @@
         state.enrichmentDiagnostics = object(diagnostics) &&
           (diagnostics.fieldIssues === undefined || Array.isArray(diagnostics.fieldIssues) && diagnostics.fieldIssues.every(object)) ? diagnostics : null;
         if (!result?.response.ok) {
-          if (!sectionRequest) {
+          if (onboarding) {
+            state.discoveryError = result ? errorText(result.response, failed, draft) : failed;
+            if ((!state.discovery || !state.discovery.domain) && draft?.discovery) updateDiscovery(draft.discovery, draft.research);
+            else if (!state.discovery && draft?.research) state.research = draft.research;
+          } else if (!sectionRequest) {
             state.analysis = 'Research unsuccessful';
             state.research = draft?.research || null;
             state.discoveryDraft = false;
@@ -522,6 +663,12 @@
         if (!responseValid || action === 'questions' && !questions.length) {
           if (!sectionRequest) state.analysis = 'Research unsuccessful';
           return fail('The enrichment response could not be validated. Retry or continue manually.');
+        }
+        if (onboarding && draft.discovery) {
+          updateDiscovery({ ...draft.discovery, originId: draft.originId }, draft.research);
+          delete draft.discovery;
+          state.creationRescan = false;
+          if (!input.domainUrl) state.creationPhase = 1;
         }
         if (action === 'questions') {
           const guide = { field, language: draft.language, items: clone(questions), answers: state.questionByField[field]?.answers || {} };
@@ -561,7 +708,7 @@
           state.enrichmentEditErrors = editErrors;
           state.laterFields = laterFields;
           state.questionByField = guides;
-          if (discovery) {
+          if (discovery && !onboarding) {
             state.discoveryDraft = Object.values(incoming).some(enrichment.isSuggestion);
             const next = BUILDER.find(([id]) => enrichment.sections[id]?.some(key => enrichment.isReviewItem(incoming[key])));
             state.builder = next?.[0] || 'brand_foundation';
@@ -652,6 +799,8 @@
         state.brand=confirmed;state.core=editableCore(confirmed.brand_core);baseline=draftSignature();
         // Only this confirmed own mutation can carry the remaining proposals forward.
         draft.revision=confirmed.revision;
+        if (state.discovery?.revision === previous.revision && !state.discovery.stale &&
+          selected.some(({ key }) => draft.fields[key]?.originId === state.discovery.originId)) state.discovery.revision = confirmed.revision;
         for (const { key } of selected) {
           delete draft.fields[key];
           delete draft.fieldInputs?.[key];
@@ -813,7 +962,8 @@
         const requestId = options.requestId();
         let input = { contract: 'brand_logo_v1', action, expected_revision: revision, request_id: requestId, workspace_id: captured.workspaceId, ...extra };
         if (pendingLogo && writes.equal({...pendingLogo,request_id:input.request_id},input)) input=pendingLogo; else pendingLogo=input;
-        const result = await writes.submitLogo({fetchImpl,brandId:state.brand.id,input,current,confirmReview:options.confirmReview || root.confirm?.bind(root)});
+        const discoveryId = state.discovery?.revision === state.brand.revision && !state.discovery.stale ? state.discovery.id : null;
+        const result = await writes.submitLogo({fetchImpl,brandId:state.brand.id,input,current,discoveryId,confirmReview:options.confirmReview || root.confirm?.bind(root)});
         if (!result) return false;
         if (!result.response.ok) {
           state.logo = 'Logo upload failed';
@@ -839,6 +989,7 @@
           state.message = 'Logo saved on the server. Reload saved Brand to synchronize.'; return false;
         }
         state.brand = confirmed;
+        if (state.discovery) state.discovery.review.logo = action === 'remove' ? '' : 'accepted';
         try { await onLogo(state.brand.id, logo, confirmed); }
         catch { state.reconciliationWarning = true; state.message = 'Logo saved. Refresh the view if the update is not visible everywhere yet.'; }
         if (action !== 'remove' && !await verifyLogo(confirmed.logo_url)) {
@@ -871,9 +1022,9 @@
     }
     function useLogo() {
       const candidate = state.candidate;
-      if (!candidate) return Promise.resolve(false);
+      if (!candidate || candidate.discoveryDomain && (state.discovery.stale || state.discovery.revision !== state.brand.revision)) return Promise.resolve(false);
       let domain;
-      try { domain = website(state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; changed(); return Promise.resolve(false); }
+      try { domain = website(candidate.discoveryDomain || state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; changed(); return Promise.resolve(false); }
       return logoMutation('discover', { website: domain, candidate_url: candidate.candidate_url, image_sha256: candidate.image_sha256 });
     }
     async function chooseFile(file, read = file => new Promise((resolve, reject) => {
@@ -991,10 +1142,10 @@
       captured.generation = live.generation;
       return true;
     }
-    return { state, current, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
+    return { state, current, discover, loadDiscovery, cancelDiscovery, changeDiscovery, approveIdentity, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
       discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
       generateAvatar, acceptAvatar: () => acceptPersonality('avatar'), contentDirty,
-      subscribe(fn) { notify = fn; }, invalidate() { alive = false; enrichmentController?.abort(); brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
+      subscribe(fn) { notify = fn; }, invalidate() { alive = false; discoveryLoad?.abort(); enrichmentController?.abort(); state.discovery = null; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
 
@@ -1089,13 +1240,21 @@
     // One native modal, scoped to enrichment only. The writer retains the server token.
     function confirmEnrichmentReview(preview,review) {
       if(!session.current()||!preview?.review_token||!Array.isArray(preview.changes)||!writes.equal(preview.changes,review.command.changes))return Promise.resolve(false);
-      const after=writes.apply(review.previous,{...review.command,changes:preview.changes}).brand_core;
+      const applied=writes.apply(review.previous,{...review.command,changes:preview.changes});
+      const after=applied.brand_core;
       return new Promise(resolve=>{
         const focus=doc.activeElement,dialog=node('dialog','',doc.body);dialog.className='brand-suggestion-dialog';
         const title=node('h2',t('Review Brand Profile changes'),dialog);title.id='brand-suggestion-review-title';dialog.setAttribute('aria-labelledby',title.id);
-        node('p',review.decisions.every(item=>item.decision==='accepted')?(review.keys.length===1?t('1 suggestion will be saved'):review.keys.length+' '+t('suggestions will be saved')):t('Your review decision will be saved.'),dialog);
+        if (review.identity) node('p', t(review.identity === 'name' ? 'Confirm this brand name' : 'Confirm this website'), dialog);
+        else node('p',review.decisions.every(item=>item.decision==='accepted')?(review.keys.length===1?t('1 suggestion will be saved'):review.keys.length+' '+t('suggestions will be saved')):t('Your review decision will be saved.'),dialog);
         const changes=node('div','',dialog);changes.className='profile-confirm-changes';changes.tabIndex=0;changes.setAttribute('role','region');changes.setAttribute('aria-labelledby',title.id);
-        for(const key of review.keys) {
+        if (review.identity) {
+          const oldValue = review.identity === 'name' ? review.previous.name : savedWebsite(review.previous);
+          const newValue = review.identity === 'name' ? applied.name : after.brandAssets.domain;
+          node('strong', t('Saved value'), changes); node('p', oldValue || t('Empty'), changes);
+          node('strong', t('After confirmation'), changes); node('p', newValue, changes);
+        }
+        for(const key of review.keys || []) {
           const row=node('section','',changes);node('h3',enrichmentLabel(key),row);
           node('strong',t('Saved value'),row);
           try {const value=enrichment.target(review.previous.brand_core,key);if(meaningful(value))readable(value,row);else node('p',t('Empty'),row);} catch {node('p',t('Current value unavailable'),row);}
@@ -1103,7 +1262,7 @@
           if(decision!=='accepted')node('p',t(decision),row);
           node('strong',t('After confirmation'),row);try {const value=enrichment.target(after,key);if(meaningful(value))readable(value,row);else node('p',t('Empty'),row);} catch {node('p',t('Current value unavailable'),row);}
         }
-        if(review.excluded.length) {const details=node('details','',changes);node('summary',t('Skipped suggestions')+' ('+review.excluded.length+')',details);for(const item of review.excluded)node('p',enrichmentLabel(item.key)+': '+t(item.reason),details);}
+        if(review.excluded?.length) {const details=node('details','',changes);node('summary',t('Skipped suggestions')+' ('+review.excluded.length+')',details);for(const item of review.excluded)node('p',enrichmentLabel(item.key)+': '+t(item.reason),details);}
         const actions=node('div','',dialog);actions.className='profile-review-actions';
         const close=value=>{root.clearInterval(contextWatch);dialog.close();dialog.remove();if(focus?.isConnected)focus.focus();resolve(value);};
         const cancel=node('button',t('Cancel'),actions);cancel.type='button';cancel.addEventListener('click',()=>close(false));
@@ -1393,7 +1552,7 @@
       if (section === 'Offers & Proof' && meaningful(s.core.valueProposition)) { count++; node('h4', t('Value Proposition'), parent); readable(s.core.valueProposition, parent); }
       if (!count && !only) node('p', t('No information in this section yet. Existing knowledge modules remain available in advanced options.'), parent);
     }
-    function logo(parent) {
+    function logo(parent, { showCandidate = true } = {}) {
       const status = node('p', t(s.logo), parent); status.setAttribute('role', 'status');
       if (s.readOnly) return;
       if (!fileInput) {
@@ -1407,7 +1566,7 @@
       if (s.fileData) { const img = node('img', '', parent); img.className = 'profile-logo-candidate'; img.alt = t('Local logo preview'); img.src = `data:${s.fileData.mime};base64,${s.fileData.base64}`; }
       const upload = button(s.brand.logo_url ? 'Change logo' : 'Upload logo', parent, () => { void session.upload(); }); upload.disabled ||= !s.fileData;
       if (s.brand.logo_url) button('Remove logo', parent, () => { void session.removeLogo(); });
-      if (s.candidate) {
+      if (showCandidate && s.candidate) {
         const img = node('img', '', parent); img.className = 'profile-logo-candidate'; img.alt = t('Suggested logo'); img.src = `data:${s.candidate.mime_type};base64,${s.candidate.image_base64}`;
         const use = button('Use this logo', parent, () => { void session.useLogo(); }); use.disabled ||= s.brand.logo_source === 'uploaded';
       }
@@ -1421,7 +1580,7 @@
       const details=node('details','',parent); details.className = 'profile-research-results'; details.dataset.disclosure = 'research-coverage'; details.open = false;
       node('summary',t('Website research coverage'),details);
       node('p',t(r.counts.processed > 0 ? 'Selected excerpts were analyzed. Website coverage may be partial.' : 'No website excerpts were successfully processed. Retrieved sources are listed below.'),details);
-      if (s.enrichment) node('p',t('Suggestions stay drafts until you explicitly accept them. Reviewed evidence is saved with your decision.'),details);
+      if (s.enrichment || s.creationPhase !== null) node('p',t('Suggestions stay drafts until you explicitly accept them. Reviewed evidence is saved with your decision.'),details);
       else if (r.counts.processed > 0) { node('p',t('Source grounding is available for this analysis only and is not retained with saved Brand fields.'),details); node('p',t('Suggestions for empty fields follow the existing automatic save flow. Existing values require review.'),details); }
       const processingStage = {provider_request:'Provider request',provider_response:'Provider response',model_json:'Model JSON',model_fields:'Field validation',draft_ready:'Draft prepared'}[r.processing?.stage];
       if (processingStage) node('p',t(processingStage),details);
@@ -1508,6 +1667,11 @@
       return Object.keys(enrichment.sections).find(section => enrichment.sections[section].includes(key));
     }
     function goToBuilder(step, focus = true) {
+      if (s.creationPhase !== null && ['brand_dna', 'brand_avatar'].includes(step)) {
+        goToCreation(step === 'brand_dna' ? 2 : 3);
+        return;
+      }
+      s.creationPhase = null;
       s.builder = step;
       s.section = BUILDER.find(([id]) => id === step)[3];
       s.questions = null;
@@ -1520,6 +1684,7 @@
       container.querySelector('#profile-builder-field-'+key)?.focus();
     }
     function goToProfile(index) {
+      s.creationPhase = null;
       s.builder = null;
       s.section = index;
       s.questions = null;
@@ -1749,7 +1914,7 @@
         const progress = node('p', t(s.pending), toolbar);
         progress.setAttribute('role', 'status');
       }
-      const entries = model.fields.filter(field => field.chapter === step);
+      const entries = model.fields.filter(field => field.chapter === step && (s.creationPhase === null || enrichment.onboardingFields.includes(field.key)));
       const keys = entries.map(field => field.key);
       const generatable = entries.filter(field => field.supported).map(field => field.key);
       const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
@@ -1812,7 +1977,12 @@
         const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
         const field = s.enrichment?.fields[key];
         const deferred = s.laterFields[key] || record?.decision === 'postponed';
-        node('div', '', heading).className = 'profile-builder-statuses';
+        const statuses = node('div', '', heading); statuses.className = 'profile-builder-statuses';
+        if (s.creationPhase !== null) {
+          const draftStatus = entry.attention ? 'attention' : entry.draft ? 'draft' : null;
+          showJourneyState(node('span', '', statuses), entry.saved ? entry.status : draftStatus || entry.status);
+          if (entry.saved && draftStatus) showJourneyState(node('span', '', statuses), draftStatus);
+        }
         if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
         if (populated && key !== 'brandAssets') {
           const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
@@ -1879,7 +2049,7 @@
       }
       s.editField = null;
       refreshEligibility();
-      if (step === 'audience_offers' || step === 'brand_identity') renderBuilderDestinations(step, section);
+      if (s.creationPhase === null && (step === 'audience_offers' || step === 'brand_identity')) renderBuilderDestinations(step, section);
     }
     function renderBuilderDestinations(step, section) {
       const panel = node('aside', '', section);
@@ -2184,6 +2354,303 @@
         }
       };
     }
+    function goToCreation(phase) {
+      s.creationPhase = phase;
+      s.questions = null;
+      s.message = s.revisionConflict ? REVISION_CONFLICT : '';
+      render();
+      container.querySelector('[data-section-title]')?.focus();
+      void session.loadDiscovery();
+    }
+    function creationResearch(parent) {
+      const form = node('form', '', parent);
+      form.className = 'creation-form';
+      const input = textField(s.creationManual ? 'Tell us about your business' : 'Your website',
+        s.creationManual ? s.researchEntry.description : s.researchEntry.domain, form, value => {
+          if (s.creationManual) s.researchEntry.description = value;
+          else s.researchEntry.domain = value;
+          input.setCustomValidity('');
+        }, s.creationManual, s.creationManual ? 'creation-description' : 'creation-website');
+      input.required = true;
+      input.maxLength = s.creationManual ? 4000 : 2048;
+      if (!s.creationManual) {
+        input.inputMode = 'url';
+        input.autocomplete = 'url';
+        input.placeholder = 'example.com';
+      }
+      const actions = node('div', '', form);
+      actions.className = 'creation-actions';
+      const replacesDraft = s.enrichment?.revision === s.brand.revision
+        && enrichment.onboardingFields.some(key => enrichment.isReviewItem(s.enrichment.fields[key]));
+      const label = replacesDraft ? s.creationManual ? 'Replace draft and prepare insights' : 'Replace draft and research again'
+        : s.creationManual ? 'Prepare my insights' : 'Discover my brand';
+      const submit = button(label, actions, () => {}, 'creation-research');
+      submit.type = 'submit'; submit.className = 'fk-btn fk-btn-primary';
+      button(s.creationManual ? 'Start with a website' : 'I don’t have a website', actions, () => {
+        s.creationManual = !s.creationManual;
+        render();
+        container.querySelector('.creation-form input, .creation-form textarea')?.focus();
+      }, 'creation-manual');
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        let payload;
+        if (s.creationManual) {
+          const description = input.value.trim();
+          if (!description) { input.setCustomValidity(t('Add a short brand description first.')); input.reportValidity(); return; }
+          payload = { description };
+        } else {
+          try { payload = { domainUrl: website(input.value) }; }
+          catch { input.setCustomValidity(t('Enter a valid public HTTPS website.')); input.reportValidity(); return; }
+        }
+        void session.discover(payload, { replace: replacesDraft });
+      });
+    }
+    function creationIdentity(parent, record) {
+      const current = savedWebsite(s.brand);
+      const grid = node('div', '', parent);
+      grid.className = 'creation-identity-grid';
+      const facts = node('section', '', grid);
+      facts.className = 'creation-card';
+      node('h4', t('Company identity'), facts);
+      node('p', t('Saved name')+' · '+s.brand.name, facts);
+      if (record.identity?.name && record.review?.name !== 'accepted') {
+        node('p', t('Name found in website metadata')+' · '+record.identity.name, facts);
+      }
+      if (!s.readOnly && !record.stale && record.revision === s.brand.revision) {
+        const name = textField('Review brand name', s.creationName || s.brand.name, facts, value => {
+          s.creationName = value;
+          approve.disabled = !value.trim() || value.trim() === s.brand.name || !!s.pending;
+        }, false, 'creation-name');
+        name.maxLength = 160;
+        const approve = button('Confirm name', facts, () => { void session.approveIdentity('name'); }, 'creation-confirm-name');
+        approve.disabled ||= name.value.trim() === s.brand.name;
+      }
+      if (record.domain) {
+        node('p', t(current && current === record.domain ? 'Saved website' : 'Website submitted for research')+' · '+record.domain, facts);
+        if (current && current !== record.domain) node('p', t('Saved website')+' · '+current, facts);
+        if (record.research?.counts?.fetched || s.research?.counts?.fetched) node('p', t('We accessed public pages. Domain ownership is unverified.'), facts);
+        if (!s.readOnly && !record.stale && record.revision === s.brand.revision && current !== record.domain) {
+          button('Confirm website', facts, () => { void session.approveIdentity('website'); }, 'creation-confirm-site');
+        }
+      }
+      const proposedDescription = s.enrichment?.revision === s.brand.revision && s.enrichment?.fields.brandCore;
+      if (enrichment.isSuggestion(proposedDescription)) {
+        node('h4', t('Brand description'), facts);
+        readable(proposedDescription.value, facts);
+        node('p', outcomeLabel(proposedDescription), facts);
+      } else if (record.identity?.description) {
+        node('h4', t('Website description'), facts);
+        node('p', record.identity.description, facts);
+      }
+      if (record.identity?.offering) {
+        node('h4', t('Main offering'), facts);
+        node('p', record.identity.offering, facts);
+      }
+      const source = enrichment.url(record.identity?.url);
+      if (source) {
+        const link = node('a', t('Open website source'), facts);
+        link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      }
+      const assets = node('section', '', grid);
+      assets.className = 'creation-card';
+      node('h4', t('Brand logo'), assets);
+      if (s.candidate?.discoveryDomain) node('p', t('We found this logo on your website.'), assets);
+      else if (record.candidate && !record.review?.logo && !record.stale && !s.brand.logo_url && !s.readOnly) {
+        button('Show logo candidate', assets, () => { void session.changeDiscovery('preview_logo'); }, 'creation-preview-logo');
+      }
+      if (s.brand.logo_url) node('p', t('Your saved logo is shown above.'), assets);
+      else if (!s.candidate && (!record.candidate || record.review?.logo === 'initials' || record.stale)) {
+        node('p', t('No logo yet. Initials are shown.'), assets);
+      }
+      if (!s.readOnly) {
+        const upload = node('details', '', assets);
+        upload.dataset.disclosure = 'creation-logo-upload';
+        node('summary', t(s.brand.logo_url ? 'Change logo' : 'Upload a different logo'), upload);
+        logo(upload, { showCandidate: false });
+        if (s.candidate?.discoveryDomain && record.revision === s.brand.revision && !record.stale) {
+          const img = node('img', '', assets);
+          img.className = 'profile-logo-candidate';
+          img.alt = t('Suggested logo'); img.src = `data:${s.candidate.mime_type};base64,${s.candidate.image_base64}`;
+          const accept = button('Use this logo', assets, () => { void session.useLogo(); }, 'creation-use-logo');
+          accept.className = 'fk-btn fk-btn-primary';
+          accept.disabled ||= s.brand.logo_source === 'uploaded';
+        }
+        if (record.domain && !s.brand.logo_url && !record.review?.logo && record.revision === s.brand.revision && !record.stale) {
+          button('Continue with initials', assets, () => { void session.changeDiscovery('initials'); }, 'creation-initials');
+        }
+      }
+    }
+    function creationKnowledge(parent, model) {
+      const active = s.enrichment?.revision === s.brand.revision;
+      const fields = s.enrichment?.fields || {};
+      const reviewCount = active ? Object.values(fields).filter(enrichment.isReviewItem).length : 0;
+      const brief = node('div', '', parent);
+      brief.className = 'creation-summary';
+      for (const [key, label] of [['brandCore', 'Brand description'], ['valueProposition', 'Customer value'], ['personas', 'Audience']]) {
+        const saved = enrichmentCurrent(key).value;
+        const field = active && enrichment.isSuggestion(fields[key]) ? fields[key] : null;
+        const value = meaningful(saved) ? saved : field?.value;
+        if (!meaningful(value)) continue;
+        const card = node('section', '', brief); card.className = 'creation-card';
+        node('h4', t(label), card);
+        node('p', meaningful(saved) ? t('Saved') : outcomeLabel(field), card).className = 'profile-suggestion-kind';
+        readable(value, card);
+      }
+      const offers = s.brand.brand_core.offers || s.discovery?.identity?.offering;
+      if (meaningful(offers)) {
+        const card = node('section', '', brief); card.className = 'creation-card';
+        node('h4', t('Main offering'), card);
+        readable(offers, card);
+      }
+      const founder = options.founderContext?.(s.brand.brand_core, options.dnaPreflight?.(s.brand.brand_core));
+      if (founder) {
+        const card = node('section', '', brief); card.className = 'creation-card';
+        node('h4', t('Founder Story'), card);
+        node('p', t('Your approved Founder Story can inform your Brand DNA.'), card);
+        const facts = node('details', '', card);
+        facts.dataset.disclosure = 'creation-founder-facts';
+        node('summary', t('View saved value'), facts);
+        for (const { key, label } of options.founderFields || []) {
+          if (!founder.structuredFacts[key]) continue;
+          node('strong', t(label), facts);
+          node('p', founder.structuredFacts[key], facts);
+        }
+      }
+      if (!brief.childElementCount) node('p', t('Add a short description or explore any topic below. You can return to the rest later.'), parent);
+      if (!s.readOnly && reviewCount) {
+        const plan = session.enrichmentPlan();
+        const review = button('Review and accept suggestions', parent, () => { void session.acceptAllEnrichment(); }, 'creation-review-batch');
+        review.className = 'fk-btn fk-btn-primary';
+        review.disabled ||= !plan.accepted.length;
+      }
+      if (!s.readOnly && !s.discovery?.domain) {
+        const identity = node('details', '', parent);
+        identity.dataset.disclosure = 'creation-manual-identity';
+        node('summary', t('Company identity'), identity);
+        creationIdentity(identity, s.discovery || { revision: s.brand.revision });
+      }
+      for (const key of ONBOARDING_GROUPS) {
+        const group = node('details', '', parent);
+        group.className = 'creation-field-group';
+        group.dataset.disclosure = 'creation-group:'+key;
+        group.open = key === 'brand_foundation';
+        node('summary', t(BUILDER.find(([id]) => id === key)[1]), group);
+        renderBuilderFields(key, group, model);
+      }
+      if (!s.readOnly && !s.discovery?.domain && !s.enrichment && !s.creationManual) {
+        button('Start with a website', parent, () => goToCreation(0), 'creation-start-website');
+      }
+    }
+    function renderCreation(expanded, focused, focusedTitle) {
+      const phase = s.creationPhase, model = journeyState(), record = s.discovery;
+      const stale = record && (record.stale || record.revision !== s.brand.revision);
+      const draftReady = s.enrichment?.revision === s.brand.revision && Object.values(s.enrichment.fields).some(enrichment.isReviewItem);
+      const labels = [
+        s.discovering ? 'In progress' : stale ? 'Refresh available' : record?.issue ? 'Needs attention'
+          : record?.research?.counts?.fetched ? 'Discoveries ready' : savedWebsite(s.brand) ? 'Saved website' : 'Ready to explore',
+        draftReady ? 'Needs your review' : model.saved ? 'Saved' : 'Ready to explore',
+        model.chapters.brand_dna.approved ? 'Approved' : s.dnaDraft ? 'Draft to review' : 'Ready to discover',
+        model.chapters.brand_avatar.approved ? 'Approved' : s.avatarDraft ? 'Draft to review' : avatarCanGenerate(model.dna) ? 'Ready to create' : 'Requires approved Brand DNA',
+        'Available to continue'
+      ];
+      const layout = node('div', '', container); layout.className = 'brand-creation';
+      const header = node('header', '', layout); header.className = 'creation-header';
+      const mark = node('div', '', header); mark.className = 'creation-logo';
+      root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand logo') });
+      node('strong', s.brand.name, header);
+      button('Detailed Brand Journey', header, () => goToBuilder('discover'), 'creation-detailed-journey');
+      button('Full Brand Profile', header, () => goToProfile(0), 'creation-full-profile');
+      const nav = node('nav', '', layout); nav.className = 'creation-nav'; nav.setAttribute('aria-label', t('Brand Creation Journey'));
+      const steps = node('ol', '', nav);
+      CREATION_PHASES.forEach(([label, icon], index) => {
+        const item = node('li', '', steps);
+        const control = button(label, item, () => goToCreation(index), 'creation-phase-'+index);
+        control.className = 'creation-step';
+        const symbol = node('span', icon); symbol.className = 'creation-step-icon'; symbol.setAttribute('aria-hidden', 'true'); control.prepend(symbol);
+        node('small', t(labels[index]), control);
+        if (phase === index) control.setAttribute('aria-current', 'step');
+      });
+      const section = node('section', '', layout);
+      section.className = 'creation-panel profile-section';
+      section.setAttribute('aria-labelledby', 'brand-creation-title');
+      section.setAttribute('aria-busy', String(!!s.pending));
+      const headings = [
+        record?.domain && !s.creationRescan ? 'Meet your brand' : "Let’s bring your brand to life ✨",
+        'Here’s what we’ve learned about your brand ✨',
+        'Now let’s discover your brand’s personality 🧬',
+        model.chapters.brand_dna.approved ? 'Your brand has a personality. Let’s bring it to life ✨' : 'Bring it to life',
+        'Your brand is ready to create ✨'
+      ];
+      const title = node('h3', t(headings[phase]), section);
+      title.id = 'brand-creation-title'; title.dataset.sectionTitle = ''; title.tabIndex = -1;
+      if (s.readOnly) node('p', t('Your access is read-only'), section);
+      if (phase === 0) {
+        if (record?.domain) {
+          if (stale) node('p', t('These discoveries use an earlier Brand Profile. Refresh research to review new suggestions.'), section);
+          creationIdentity(section, stale ? { ...record, stale: true } : record);
+        }
+        if (!s.readOnly && (!record?.domain || s.creationRescan)) {
+          node('p', t(s.creationManual ? 'Describe what your company does, who it serves and what makes it special.' :
+            'Start with your website. We’ll explore your business and prepare your first brand insights.'), section);
+          creationResearch(section);
+        } else if (!s.readOnly) {
+          button('Research again', section, () => {
+            s.creationRescan = true;
+            render();
+            container.querySelector('.creation-form input, .creation-form textarea')?.focus();
+          }, 'creation-rescan');
+        }
+        if (s.discoveryError || record?.issue) {
+          node('p', t(s.discoveryError || 'Website research was unsuccessful. Edit the website or use a brand description.'), section).setAttribute('role', 'alert');
+          if (!s.readOnly && !s.creationManual && record?.domain && !s.creationRescan) {
+            button('Use a short description', section, () => {
+              s.creationRescan = true; s.creationManual = true; render();
+              container.querySelector('.creation-form textarea')?.focus();
+            }, 'creation-manual-recovery');
+          }
+        }
+        if (s.discovering && s.pending) {
+          const progress = node('p', t(s.creationManual ? 'Preparing insights from your description…' :
+            'Exploring public pages and preparing your discoveries…'), section);
+          progress.className = 'creation-progress';
+          button('Cancel discovery', section, () => session.cancelDiscovery(), 'creation-cancel-research').disabled = false;
+        }
+        researchCoverage(section);
+        if (!s.readOnly && !record?.domain && !s.creationRescan && !s.pending && s.creationManual && !meaningful(s.brand.brand_core.brandCore)) {
+          button('Continue without research', section, () => goToCreation(1), 'creation-skip-site');
+        }
+      } else if (phase === 1) creationKnowledge(section, model);
+      else if (phase === 2) renderJourneyDna(section, model);
+      else if (phase === 3) renderJourneyAvatar(section, model);
+      else {
+        node('h4', s.brand.name, section);
+        if (meaningful(s.brand.brand_core.brandCore)) readable(s.brand.brand_core.brandCore, section);
+        if (model.chapters.brand_dna.approved) renderDnaResult(section, model.dna, 'approved', { compact: true });
+        if (model.avatar) renderJourneyAvatarImage(section, model.avatar, { compact: true });
+        node('p', t('Open your Workspace to start a campaign and work in Campaign Canvas.'), section);
+        const open = button('Open Workspace', section, () => { void options.onCreationContinue(); }, 'creation-open-workspace');
+        open.className = 'fk-btn fk-btn-primary';
+      }
+      if (phase < 2 && record && !record.id && !s.discovering) {
+        node('p', t('These discoveries are available while this session is open.'), section);
+      }
+      if (!s.discovering && (s.message || s.pending)) node('p', t(s.pending || s.message), section).className = 'profile-feedback';
+      const footer = node('div', '', layout); footer.className = 'creation-actions';
+      if (phase > 0) button('Back', footer, () => goToCreation(phase - 1), 'creation-back');
+      if (phase < 4) button('Continue', footer, () => goToCreation(phase + 1), 'creation-next');
+      if (!s.readOnly && (s.syncRequired || s.revisionConflict)) button('Reload latest Brand', footer, () => { void session.reload(); });
+      for (const disclosure of container.querySelectorAll('details[data-disclosure]')) {
+        if (expanded.has(disclosure.dataset.disclosure) && disclosure.dataset.keepOpen === undefined) disclosure.open = expanded.get(disclosure.dataset.disclosure);
+      }
+      const status = [t(CREATION_PHASES[phase][0]), t(labels[phase]), t(s.discovering && s.pending ?
+        s.creationManual ? 'Preparing insights from your description…' : 'Exploring public pages and preparing your discoveries…'
+        : s.pending || s.message)].filter(Boolean).join('. ');
+      if (announcement.textContent !== status) announcement.textContent = status;
+      const target = [...container.querySelectorAll('[data-profile-key]')].find(n => n.dataset.profileKey === (focused || lastFocusKey));
+      if (target && !target.disabled) { target.focus({ preventScroll: true }); lastFocusKey = null; }
+      else if (!s.pending && (focusedTitle || focused || lastFocusKey)) { title.focus({ preventScroll: true }); lastFocusKey = null; }
+      else if (s.pending && s.discovering && doc.activeElement === doc.body) container.querySelector('[data-profile-key="creation-cancel-research"]')?.focus();
+    }
     function render() {
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
       const focusedTitle = doc.activeElement && container.querySelector('[data-section-title]') === doc.activeElement;
@@ -2193,7 +2660,12 @@
       options.onBusy?.(!!s.pending || !!s.returning);
       for (const child of [...container.children]) if (child !== announcement) child.remove();
       container.classList.add('guided-brand-profile');
-      container.classList.toggle('profile-builder-active', !!s.builder); container.setAttribute('aria-busy', String(!!s.pending));
+      container.classList.toggle('profile-builder-active', !!s.builder); container.setAttribute('aria-busy', String(!!s.pending && s.creationPhase === null));
+      container.classList.toggle('profile-creation-active', s.creationPhase !== null);
+      if (s.creationPhase !== null) {
+        renderCreation(expanded, focused, focusedTitle);
+        return;
+      }
       const step = BUILDER.find(([id]) => id === s.builder);
       const model = journeyState();
       const header = node('section', '', container); header.className = 'profile-header';
@@ -2209,6 +2681,7 @@
       };
       function normalizedSite(value) { try { return website(value); } catch { return value; } }
       updateWebsiteDraft();
+      button('Brand Creation Journey', identity, () => goToCreation(creationStart(s.brand)), 'open-brand-creation');
       if (!step) {
         node('p', t('These details help shape your future campaigns.'), identity);
         button('Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
@@ -2572,6 +3045,13 @@
       }
     }
     session.subscribe(renderSafely); renderSafely();
+    if (options.startDiscovery) void session.discover({ domainUrl: options.startDiscovery });
+    else if (s.creationPhase !== null) {
+      void session.loadDiscovery();
+      if (doc.activeElement?.id === 'brand-workspace-detail-title') {
+        container.querySelector('.creation-form input,.creation-form textarea,[data-section-title]')?.focus({ preventScroll: true });
+      }
+    }
     return { ...session, render: renderSafely, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
   }
   function leaveDialog({ document: doc = root.document, language, save, proceed }) {

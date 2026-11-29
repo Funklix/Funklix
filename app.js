@@ -3363,7 +3363,7 @@ function retainPendingBrandProfile() {
   if (profile.readOnly) { pendingBrandProfileData.delete(profile.brand.id); return; }
   const hasSuggestions = Object.keys(profile.enrichment?.fields || {}).length;
   if (profile.file || profile.candidate || profile.dnaDraft || profile.avatarDraft || profile.avatarDirection || Object.keys(profile.proposals).length
-      || hasSuggestions || profile.research || profile.discoveryDraft || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
+      || hasSuggestions || profile.research || profile.discovery || profile.creationPhase !== null || profile.discoveryDraft || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
     pendingBrandProfileData.set(profile.brand.id, { account: state.user, workspaceId: profile.brand.workspace_id, file: profile.file, fileData: profile.fileData,
       candidate: profile.candidate ? clonePlainObject(profile.candidate) : null, proposals: clonePlainObject(profile.proposals),
       proposalChoices: clonePlainObject(profile.proposalChoices), proposalErrors: clonePlainObject(profile.proposalErrors),
@@ -3373,6 +3373,9 @@ function retainPendingBrandProfile() {
       enrichment: hasSuggestions ? clonePlainObject(profile.enrichment) : null,
       enrichmentEdits: clonePlainObject(profile.enrichmentEdits), enrichmentEditErrors: clonePlainObject(profile.enrichmentEditErrors),
       research: profile.research ? clonePlainObject(profile.research) : null,
+      discovery: profile.discovery ? clonePlainObject(profile.discovery) : null,
+      creationPhase: profile.creationPhase, creationManual: profile.creationManual, creationName: profile.creationName,
+      creationInput: profile.creationPhase !== null ? clonePlainObject(profile.researchEntry) : null,
       discoveryDraft: profile.discoveryDraft,
       laterFields: clonePlainObject(profile.laterFields), questionByField: clonePlainObject(profile.questionByField)
     });
@@ -3395,7 +3398,10 @@ function renderGuidedBrandProfile(detail) {
       if (brandProfileController.state.readOnly) {
         brandProfileController.clearEnrichment();
         brandProfileController.state.questionByField = {};
+        brandProfileController.cancelDiscovery();
         brandProfileController.state.research = null;
+        brandProfileController.state.discovery = null;
+        brandProfileController.state.candidate = null;
         pendingBrandProfileData.delete(detail.brandId);
       }
     }
@@ -3411,6 +3417,9 @@ function renderGuidedBrandProfile(detail) {
   brandProfileController = window.FunklixBrandProfileSetup.mount(el.brandWorkspaceDetailContent, {
     pendingData: brand.access?.canEditCanonicalBrand === true && pendingProfile?.account === state.user && pendingProfile?.workspaceId === workspace.id ? pendingProfile : null,
     initialSection: canonicalBrandDetail.initialSection, initialBuilder: canonicalBrandDetail.initialBuilder,
+    creationJourney: canonicalBrandDetail.creationJourney,
+    creationManual: canonicalBrandDetail.creationManual,
+    startDiscovery: canonicalBrandDetail.startDiscovery,
     brand, website: projectSetupContext?.website || '', language: () => state.uiLanguage,
     getContext: () => ({ account: state.user, generation: state.workspaceCatalog.generation, brandId: canonicalBrandDetail.brandId,
       workspaceId: state.workspaceCatalog.activeWorkspaceId,
@@ -3436,6 +3445,16 @@ function renderGuidedBrandProfile(detail) {
     onSnapshot: openCampaignBrandSnapshot,
     hasProject: () => !!projectSetupContext && projectSetupContext.account === state.user && projectSetupContext.generation === state.workspaceCatalog.generation,
     onContinue: continueBrandProfileProject,
+    onCreationContinue: async () => {
+      if (projectSetupContext) {
+        if (guardBrandProfileLeave(continueBrandProfileProject)) await continueBrandProfileProject();
+        return;
+      }
+      const workspaceSelected = state.workspaceCatalog.activeWorkspaceId === workspace.id;
+      if (!workspaceSelected || !selectSessionBrand(brand.id)) return;
+      setAppMode('canvas'); setActiveView('home'); renderWorkspaceSidebar();
+      el.homeNavButton?.focus();
+    },
     onAdvanced: controller => {
       const advance = () => {
         canonicalBrandDetail.initialBuilder = controller.state.builder;
@@ -3446,6 +3465,7 @@ function renderGuidedBrandProfile(detail) {
       if (guardBrandProfileLeave(advance)) advance();
     }
   });
+  canonicalBrandDetail.startDiscovery = null;
 }
 
 async function continueBrandProfileProject() {
@@ -3595,7 +3615,8 @@ function canonicalBrandDraftDirty() {
 }
 
 function guardBrandProfileLeave(resume) {
-  if (brandProfileController?.busy() || canonicalBrandDetail.status === 'submitting') return false;
+  if (canonicalBrandDetail.status === 'submitting') return false;
+  if (brandProfileController?.busy() && !brandProfileController.cancelDiscovery()) return false;
   if (!brandProfileController?.dirty() && !canonicalBrandDraftDirty()) return true;
   workspaceSidebarController?.close(false);
   window.FunklixBrandProfileSetup.leaveDialog({ document, language: () => state.uiLanguage,
@@ -3785,7 +3806,7 @@ async function loadCanonicalBrandDetail({ force = false } = {}) {
     if (!isCanonicalBrandDetail(brand, selection.id)) canonicalBrandDetail.status = "malformed";
     else {
       canonicalBrandDetail.status = retainedConflictDraft ? "conflict" : "ready";
-      canonicalBrandDetail.brand = (({ id, name, brand_core, revision, created_at, updated_at, access, logo_url, logo_revision, logo_source }) => ({ id, name, brand_core, revision, created_at, updated_at, access, logo_url, logo_revision, logo_source }))(brand);
+      canonicalBrandDetail.brand = (({ id, workspace_id, name, brand_core, revision, created_at, updated_at, access, logo_url, logo_revision, logo_source }) => ({ id, workspace_id, name, brand_core, revision, created_at, updated_at, access, logo_url, logo_revision, logo_source }))(brand);
       sidebarProfileCache.set(brand.id, brand.brand_core);
       canonicalBrandDetail.draft = retainedConflictDraft;
     }
@@ -3844,13 +3865,14 @@ function renderBrandProfileEntryState(detail) {
   }
 }
 
-function openRegularBrandProfile(target = null, returnFocus = null) {
+function openRegularBrandProfile(target = null, returnFocus = null, showCreation = false) {
   const workspace = target && state.workspaceCatalog.value?.workspaces.find(w => w.id === target.workspace_id);
   const targetBrand = workspace?.brands.find(b => b.id === target?.id);
   if (target && (!targetBrand || workspace.id !== state.workspaceCatalog.activeWorkspaceId || state.workspaceCatalog.status !== 'ready' || !state.user?.email || state.publicBoardToken)) return;
   const entry = targetBrand && !state.publicBoardToken ? { kind: 'brand', brand: targetBrand, workspace } : resolveRegularBrandProfile();
-  if (!closeCanonicalBrandDetail({ restoreFocus: false, navigate: false, resume: () => openRegularBrandProfile(target, returnFocus) })) return;
+  if (!closeCanonicalBrandDetail({ restoreFocus: false, navigate: false, resume: () => openRegularBrandProfile(target, returnFocus, showCreation) })) return;
   canonicalBrandDetail.initialSection = window.FunklixBrandProfileSetup.SECTIONS.includes(target?.section) ? target.section : null;
+  canonicalBrandDetail.creationJourney = showCreation && !canonicalBrandDetail.initialSection && !target?.brainProposal;
   brandProfilePage = { returnView: state.activeView === 'brand-profile' ? 'home' : state.activeView };
   canonicalBrandDetail.returnFocus = typeof returnFocus === 'function' ? returnFocus : el.brandCoreButton;
   canonicalBrandDetail.userEmail = (state.user?.email || '').trim().toLowerCase();
@@ -5141,7 +5163,7 @@ function workspaceSwitchBlockedReason() {
   if (responsibilitySaveHeld()) return 'Save or retry the pending responsibilities before switching Workspaces.';
   if (campaignCreationController?.suspendAutosave || workspaceExitOperations.size
     || state.boardCreation.status === 'pending' || firstWorkspaceCreation) return 'Wait for the current Board operation to finish before switching Workspaces.';
-  if (brandProfileController?.busy() || canonicalBrandDetail.status === 'submitting') return 'Wait for the Brand Profile operation to finish before switching Workspaces.';
+  if (brandProfileController?.busy() && !brandProfileController.state.discovering || canonicalBrandDetail.status === 'submitting') return 'Wait for the Brand Profile operation to finish before switching Workspaces.';
   return '';
 }
 
@@ -5314,7 +5336,7 @@ function selectSessionBrand(brandId) {
   return true;
 }
 
-async function createSidebarBrand(input) {
+async function createSidebarBrand(input, { website = '', manual = false } = {}) {
   const account = state.user, generation = state.workspaceCatalog.generation;
   const workspace = state.workspaceCatalog.value?.workspaces.find(w => w.id === input.workspace_id);
   if (!account || state.workspaceCatalog.status !== 'ready' || workspace?.id !== state.workspaceCatalog.activeWorkspaceId || !['owner', 'admin'].includes(workspace.role)) throw { code: 'PERMISSION_DENIED' };
@@ -5334,7 +5356,7 @@ async function createSidebarBrand(input) {
     if (!closeCanonicalBrandDetail({ restoreFocus: false, navigate: false })) throw { code: 'LOCAL_PROJECTION_FAILED' };
     canonicalBrandDetail.initialSection = null;
     brandProfilePage = { returnView: 'home' };
-    canonicalBrandDetail = { ...canonicalBrandDetail, status: 'ready', brandId: brand.id, brand, userEmail: (account.email || '').trim().toLowerCase(), returnFocus: document.getElementById('workspace-brand-manage') };
+    canonicalBrandDetail = { ...canonicalBrandDetail, status: 'ready', brandId: brand.id, brand, creationJourney: true, creationManual: manual, startDiscovery: website, userEmail: (account.email || '').trim().toLowerCase(), returnFocus: document.getElementById('workspace-brand-manage') };
     el.workspaceWrap.append(el.brandWorkspaceDetail); el.brandWorkspaceDetail.classList.add('profile-page-mode');
     setActiveView('brand-profile'); el.brandWorkspaceDetail.show();
     renderCanonicalBrandDetail(); renderWorkspaceSidebar();
@@ -20534,7 +20556,7 @@ workspaceSidebarController = window.FunklixWorkspaceSidebar?.create({
   onBrand: selectSessionBrand,
   onBeforeBrandAction: action => { if (guardBrandProfileLeave(action)) action(); },
   onCreateBrand: createSidebarBrand,
-  onOpenBrand: target => openRegularBrandProfile(target),
+  onOpenBrand: target => openRegularBrandProfile(target, null, true),
   onDeleteBrand: (brand, origin) => openBrandDeletion(brand, origin),
   onRename: renameSessionWorkspace,
   onCreate: createFirstSessionWorkspace,
@@ -20569,7 +20591,9 @@ homeFoundationController = window.FunklixHomeFoundation?.create({
           complete: isDashboardNodeComplete(n) }))
     } : null }),
   actions: {
-    workspace: selectSessionWorkspace, brand: selectSessionBrand, profile: openRegularBrandProfile,
+    workspace: selectSessionWorkspace, brand: selectSessionBrand,
+    profile: (target, focus) => openRegularBrandProfile(target, focus, true),
+    brandCreate: origin => workspaceSidebarController?.openBrandCreate(origin),
     learnings: openRegularBrandProfile, responsibilities: openCampaignResponsibilities,
     node: id => {
       if (!brandBoardNavigationContext().openBoard || state.initialServerLoadInFlight || state.nodes.filter(n => n.id === id).length !== 1) return;
@@ -21924,7 +21948,7 @@ function openCreatedBrandSetup(outcome) {
   projectSetupContext = { account: state.user, generation: state.workspaceCatalog.generation, outcome, website: createdProjectContext?.website || "" };
   canonicalBrandDetail = { ...canonicalBrandDetail, status: "ready", requestId: canonicalBrandDetail.requestId + 1, brandId: brand.id,
     userEmail: (state.user?.email || "").trim().toLowerCase(), draft: null, saved: false,
-    returnFocus: el.homeNavButton,
+    returnFocus: el.homeNavButton, creationJourney: true,
     brand: { ...brand, access: { ...brand.access, canReadBrand: true, canViewCanonicalBrandCore: true, canViewAllBrandBoards: true,
       canEditAllBrandBoards: true, canManageBrandMembers: manager, canManageBrandAdmins: brand.role === "owner" } } };
   if (!el.brandWorkspaceDetail.open) el.brandWorkspaceDetail.showModal();
@@ -22452,6 +22476,7 @@ async function restoreProjectSetupRoute() {
   state.brandCatalog = { ...state.brandCatalog, status: "success", userEmail: (state.user.email || "").trim().toLowerCase(), entries: [...state.brandCatalog.entries.filter(b => b.id !== brand.id), brand] };
   ephemeralBrandSwitcherSelection = { id: brand.id, name: brand.name, restored: false };
   canonicalBrandDetail.brandId = brand.id;
+  canonicalBrandDetail.creationJourney = true;
   el.brandWorkspaceDetail.showModal();
   await loadCanonicalBrandDetail();
   if (account !== state.user || canonicalBrandDetail.status !== "ready") return;

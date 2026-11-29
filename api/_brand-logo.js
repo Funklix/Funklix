@@ -31,13 +31,13 @@ function rankLogoCandidates(html, pageUrl) {
   const unique=new Map();candidates.sort((a,b)=>a.rank-b.rank||a.url.localeCompare(b.url)).forEach(c=>{if(!unique.has(c.url))unique.set(c.url,c);});return [...unique.values()].slice(0,12);
 }
 async function discoverLogo(domain, deps={}){
-  const page=await (deps.retrieveWebsiteText||retrieveWebsiteText)(domain,{includeHtml:true});const base=new URL(page.source.url);if(base.protocol!=='https:')return {status:'not_found'};
+  const page=await (deps.retrieveWebsiteText||retrieveWebsiteText)(domain,{includeHtml:true,signal:deps.signal});const base=new URL(page.source.url);if(base.protocol!=='https:')return {status:'not_found'};
   let candidates=rankLogoCandidates(page.internalHtml,base.href);
   // Guided setup only proposes explicit logos, never a generic icon or hero.
   if(deps.logoOnly)candidates=candidates.filter(candidate=>['schema','metadata'].includes(candidate.kind));
   else candidates.push({url:new URL('/favicon.ico',base.origin).href,rank:6,kind:'favicon'});
   if(deps.candidateUrl)candidates=candidates.filter(candidate=>candidate.url===deps.candidateUrl);
-  for(const candidate of candidates){try{const url=new URL(candidate.url);if(candidate.kind==='favicon'&&url.origin!==base.origin)continue;const image=await (deps.retrievePublicImage||retrievePublicImage)(url.href);return {status:'found',candidate,image,sourceHost:url.hostname.slice(0,253)};}catch{/* bounded candidate failure */}}
+  for(const candidate of candidates){if(deps.signal?.aborted)break;try{const url=new URL(candidate.url);if(candidate.kind==='favicon'&&url.origin!==base.origin)continue;const image=await (deps.retrievePublicImage||retrievePublicImage)(url.href,{signal:deps.signal});return {status:'found',candidate,image,sourceHost:url.hostname.slice(0,253)};}catch{/* bounded candidate failure */}}
   return {status:'not_found'};
 }
 module.exports={LOGO_COLUMNS,MAX_IMAGE_BYTES,normalizeLogoRevision,projectLogo,rankLogoCandidates,discoverLogo};

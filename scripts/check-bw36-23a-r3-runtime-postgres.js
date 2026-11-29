@@ -74,6 +74,9 @@ let groups=0;async function check(name,fn){await fn();console.log('PASS '+name);
   await check('actual Project command atomically persists Brand, Board, snapshot and receipt',async()=>{project=await require('../api/_project-command').execute({db,user,canonicalEmail:email,input});assert.equal(project.created,true);assert.equal(project.board.brand_id,project.brand.id);assert.deepEqual(project.board.brand_core_snapshot,project.brand.brand_core);const replay=await require('../api/_project-command').execute({db,user,canonicalEmail:email,input});assert.equal(replay.created,false);assert.equal(replay.board.id,project.board.id);});
   const B=project.brand.id,board=project.board.id;
   await check('Brand creation replay holds lock without runtime UPDATE privilege',async()=>{const input={id:randomUUID(),workspace_id:W,name:'Standalone fixture'};const service=require('../api/_brand-creation');assert.equal((await service.createWorkspaceBrand({db,email,input})).created,true);assert.equal((await service.createWorkspaceBrand({db,email,input})).created,false);});
+  await check('BW-49.1 discovery records, protected review, stale results and tenant access', async () => {
+    await require('./fixtures/bw49-1-discovery-postgres')({ db, root, email, workspaceId: W });
+  });
   await check('Board Canvas, editors and public-sharing persistence',async()=>{
    await db.query("UPDATE boards SET canvas_json=$2,public_view_enabled=true,public_view_token_hash=$3,public_view_token_created_at=now() WHERE id=$1",[board,{nodes:[{id:'fixture'}],edges:[]},'a'.repeat(64)]);
    await db.query("INSERT INTO board_editors(board_id,email,role) VALUES($1,'viewer@example.test','viewer')",[board]);
