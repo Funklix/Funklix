@@ -118,6 +118,7 @@ async function runJourney(browser, language) {
       return { ok: true, status: 200, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ fields }) } }] }) };
     }
   });
+  await page.route('**/api/brands/*/discovery?*', route => route.fulfill({ json: { discovery: null } }));
   await page.route('**/api/enrich-brand-profile', async route => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -145,6 +146,10 @@ async function runJourney(browser, language) {
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(f, language);
+    await key('open-brand-creation').click();
+    assert.equal(await page.locator('.creation-nav li').count(), 5);
+    assert.equal(requests.length, 0);
+    await key('creation-detailed-journey').click();
     assert.equal(await page.locator('[data-section-title]').textContent(), de ? 'Entdecken' : 'Discover');
     assert(await key('research-domain').isVisible());
     assert.equal(requests.length, 0);

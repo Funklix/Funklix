@@ -121,7 +121,8 @@ async function browserJourney() {
     const clickKey = key => page.locator(`[data-profile-key="${key}"]`).click();
     const ready = async () => {
       await page.waitForFunction(()=>!!brandProfileController&&canonicalBrandDetail.status==='ready');
-      if (await page.locator('.profile-builder-active').count()) await openFullBrandProfile(page);
+      if (await page.locator('.profile-creation-active').count()) await clickKey('creation-full-profile');
+      else if (await page.locator('.profile-builder-active').count()) await openFullBrandProfile(page);
     };
     await context(); await page.locator('#brand-core-nav-btn').click(); await ready();
     await page.locator('[data-profile-key="Website"]').fill('https://example.test/'); await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website');

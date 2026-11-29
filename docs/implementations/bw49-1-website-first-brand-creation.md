@@ -80,7 +80,15 @@ The BW-49.1 Chromium suite covers the Home and Workspace entry, URL-only and no-
 
 The BW-49.1 database fixture runs inside the real BW-36.23A R3 suite. It verifies restricted-runtime CRUD boundaries, Brand and Workspace isolation, revoked memberships, record replacement and freshness, a canonical revision change during inference, transactional record advancement and reload after approval, and cascade deletion. The standard, legacy-install and strict-role graph runs passed on both PostgreSQL 17.6 and 18.4.
 
-The local workflow replay used the existing dependency installation and system Chromium 151. The matched Playwright download was unavailable from the environment. The BW-43 expanded Journey source reflow assertion also reproduced on `main` and is documented in BW-47.5. The separate BW-43 native zoom check passed.
+The local Runtime Boot Safety replay used the existing dependencies and system Chromium 151. The environment blocked the matched Playwright browser download. The focused BW-49.1 checks and the applicable BW-42, BW-46 and BW-47 groups passed in both matrix replays. BW-40 deterministic and browser reference and prompt shortcut checks passed. After the fixture was updated to reach the Full Brand Profile through its visible navigation, the BW-36.13R5 lifecycle suite passed, including the existing save-and-continue action for new projects. The extended BW-47 Journey also passed its new check for switching between the five phases and the eight chapters without inference.
+
+The local replay reproduced failures outside the onboarding flow.
+
+- BW-43 expanded Journey source reflow reproduced on `main` and is documented in BW-47.5. The separate BW-43 native zoom check passed.
+- BW-44.2 checked Canvas navigation hit its 15-second assertion timeout. A reduced diagnostic run reproduced the timeout on `main` and the feature branch. Both reached the expected Canvas node and Inspector by the follow-up read.
+- BW-39.1 exceeded the local step timeout on the branch and `main` after its signed-service checks. The fixture reached checked Canvas navigation before the branch replay was timed out.
+
+Both parallel Workspace switching runs logged all 96 passing groups before reaching the local process timeout. The Home Insights finding-count assertion failed on one matrix run and passed in the other and on the branch rerun. A separate Home retry on `main` hit a later navigation timeout. These comparisons use `f6a8844` and the same system Chromium. The PostgreSQL and discovery test results come from disposable servers, and the screenshots use fictional website and model fixtures.
 
 ## Application screenshots
 
