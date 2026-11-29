@@ -29,7 +29,7 @@ async function check(browser, language) {
       const key = Object.keys(JSON.parse(init.body).response_format.json_schema.schema.properties.fields.properties)[0];
       if (mode === 'provider') return { ok: false, status: 503, json: async () => ({}) };
       if (mode === 'delayed') await new Promise(resolve => { release = resolve; });
-      const fields = ['missing', 'delayed', 'render-error'].includes(mode) ? {} : key === 'valueProposition'
+      const fields = ['missing', 'delayed', 'render-error', 'merge-error'].includes(mode) ? {} : key === 'valueProposition'
         ? { [key]: { value: null, classification: 'no_improvement', evidence: [] } }
         : { [key]: fixtureValue(mode === 'valid' ? goodValues : wrongValues) };
       return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ fields }) } }] }) };
@@ -44,6 +44,16 @@ async function check(browser, language) {
       return;
     }
     await handler({ method: 'POST', body }, result);
+    if (mode === 'merge-error') await page.evaluate(() => {
+      const stringify = JSON.stringify;
+      JSON.stringify = function (value, ...args) {
+        if (value?.id === 'vision' && typeof value.question === 'string') {
+          JSON.stringify = stringify;
+          throw new Error('Fixture state merge error');
+        }
+        return stringify.call(this, value, ...args);
+      };
+    });
     if (mode === 'render-error') await page.evaluate(() => {
       const create = document.createElement;
       document.createElement = function (tag, options) {
@@ -127,6 +137,13 @@ async function check(browser, language) {
     assert.match(await card('valueProposition').textContent(), de ? /Inhalt kann so bleiben/ : /Keep your saved value/);
     await capture('valueProposition', '03-keep-saved');
 
+    mode = 'merge-error';
+    await button('suggest-vision').click();
+    await idle();
+    assert.match(await card('vision').locator('.profile-field-result').textContent(), de ? /Vorschläge konnten nicht erstellt/ : /Suggestions could not be prepared/);
+    assert.equal(await card('vision').locator('.profile-enrichment-proposal').count(), 0);
+    assert(await button('accept-enrichment-values').isEnabled());
+
     mode = 'render-error';
     await button('suggest-mission').click();
     await idle();
@@ -157,7 +174,7 @@ async function check(browser, language) {
     assert(await button('accept-enrichment-values').isEnabled());
     assert(await page.locator('.guided-brand-profile').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     assert.equal(brandFixture.writes.filter(write => write.method === 'PUT').length, 0);
-    console.log(`BW-47.5 browser PASS ${language}: semantic withholding, repair, error, retry, no result, no improvement, draft edits, keyboard focus, scoped navigation and single flight.`);
+    console.log(`BW-47.5 browser PASS ${language}: semantic withholding, repair, error, retry, no result, no improvement, draft edits, merge and render recovery, keyboard focus, scoped navigation and single flight.`);
   } finally {
     release?.();
     await brandFixture.close();

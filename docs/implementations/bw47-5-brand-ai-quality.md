@@ -17,7 +17,7 @@ Audited merged `main` at `1489cec` (PR #871) before editing application code.
 
 ### Established failure paths
 
-- Values accepts any schema-valid string with sufficient evidence under the requested mode. A clipping-platform description therefore passes the base field-quality layer even when its citation is valid.
+- Values accepts any schema-valid string with sufficient evidence under the requested mode. A controlled response using the TLDR clipping paragraph and an exact citation returned `suggestion` with zero field issues on untouched `main`. The new fixture returns `quality_withheld` for that same paragraph.
 - A null field record or an omitted target produces `no_value_generated`. The guided field card displays several other result types but skips that outcome. A generic footer and optional questions can be separated from the clicked field.
 - Legacy enrichment protects all review items before regenerating. Guided requests have a separate path. Assisted refinement intentionally replaces the requested proposal on success, but the base merge also deletes edits for that field on a failed refinement outcome.
 - HTTP errors are mapped and displayed at the profile level. The base successful-response check does not validate the shape of `fields` and `questions` before merge. Merge and render exceptions use generic feedback. The render exception changes state without necessarily painting the message.
@@ -85,9 +85,16 @@ The guided follow-up should use five phases. **Meet your brand** submits the web
 
 ## Verification
 
-Run the deterministic suite with `node scripts/check-bw47-5-brand-ai-quality.js` and the browser suite with `CHROMIUM_PATH=/usr/bin/chromium node scripts/check-bw47-5-brand-ai-browser.js`. The new suites run in Runtime Boot Safety for PostgreSQL 17.6 and 18.4. The deterministic suite covers all 12 requested fields in both languages, generic and wrong-field outputs, checked and missing evidence, unsupported facts, the TLDR Values failure, no improvement, repair bounds, cancellation, and revocation. Existing BW-46 and BW-47 checks exercise protected writes, legacy readers, section generation, role boundaries, Brand switching, browser layout and independent Campaign snapshots. The two existing adoption fixtures now provide actionable Values text. Their adoption, eligibility, count and write assertions are unchanged.
+Run the deterministic suite with `node scripts/check-bw47-5-brand-ai-quality.js` and the browser suite with `CHROMIUM_PATH=/usr/bin/chromium node scripts/check-bw47-5-brand-ai-browser.js`. The new suites run in Runtime Boot Safety for PostgreSQL 17.6 and 18.4. The deterministic suite covers all 12 requested fields in both languages, generic and wrong-field outputs, checked and missing evidence, unsupported facts, the TLDR Values failure, no improvement, repair bounds, cancellation, and revocation. The browser suite injects envelope, merge and render failures and verifies that an edited draft remains available. Existing BW-46 and BW-47 checks exercise protected writes, legacy readers, section generation, role boundaries, Brand switching, browser layout and independent Campaign snapshots. The two existing adoption fixtures now provide actionable Values text. Their adoption, eligibility, count and write assertions are unchanged.
 
 For optional real inference, provide `OPENAI_API_KEY` through the environment and run `node scripts/check-bw47-5-brand-ai-quality.js --live en` or `node scripts/check-bw47-5-brand-ai-quality.js --live de`. Each invocation sends one ordinary draft request with a fictional closed fixture through the existing provider, deadline and parser. Review the emitted field rows for relevance, specificity, grounding, actionability, language quality, consistency, repetition and semantic validity. The credential was unavailable in this environment. The opt-in command stopped at its credential check and no live model results were obtained.
+
+### Deterministic regression results
+
+- The BW-47.5 API and Chromium checks passed in EN and DE. The browser checks covered actual field rendering, typed edits, field navigation, keyboard focus, concurrent actions, visible failure and retry. The mobile German capture uses Dark Mode.
+- The applicable BW-46 research, evidence, protected adoption, response reliability and browser checks passed. BW-47.1 and BW-47.1 R1 passed on the API and in Chromium. BW-47.2–47.4 passed with the eight chapters, existing Founder, DNA and Avatar flows, viewer and stale-revision boundaries, Brand switching, 320px reflow, native 200% zoom and independent Campaign snapshots.
+- The Runtime Boot Safety matrix exercises PostgreSQL 17.6 and 18.4 through the existing workflow. The local PostgreSQL checks use disposable servers and fixture credentials. GitHub records matrix jobs and screenshot artifacts on [PR #872](https://github.com/Funklix/Funklix/pull/872/checks).
+- On system Chromium 151, the BW-43 expanded Journey source reflow assertion at `scripts/check-bw43-insights-browser.js:135` also fails on untouched `1489cec`. The separate native 200% zoom check passed on both checkouts. Local BW-42 and BW-44 screenshot setup hit workspace disk capacity during one replay. Both passed after scratch capacity was restored.
 
 ### Browser captures
 
