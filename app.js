@@ -143,6 +143,10 @@ const state = {
   ,documentSourceStateByTileId: new Map()
   ,documentSourceOperationByTileId: new Map()
   ,brandAvatarLoading: false
+  ,brandAvatarRequest: null
+  ,brandAvatarDraft: null
+  ,brandAvatarDirection: ""
+  ,brandAvatarFeedback: null
   ,brandFoundationTransitionInFlight: false
   ,appMode: "canvas"
   ,boardsLibrary: []
@@ -11159,7 +11163,7 @@ function schedulePostHydrationCanvasDensity(loadGeneration, boardId) {
   } catch (_) { /* Scheduling failure cannot reclassify successful Board access. */ }
 }
 
-async function saveBoardToServer(trigger = "manual") {
+async function saveBoardToServer(trigger = "manual", { approvedAvatar } = {}) {
   if (responsibilitySaveHeld()) return false;
   if (campaignCreationController?.suspendAutosave) return false;
   if (state.isBoardLoading || state.isBoardHydrating || state.initialServerLoadInFlight) {
@@ -11191,6 +11195,7 @@ async function saveBoardToServer(trigger = "manual") {
   }
   state.latestSaveRequestId += 1;
   const saveRequestId = state.latestSaveRequestId;
+  const boardGeneration = state.boardLoadGeneration;
   try {
     const brainContinuations = state.aiBrain.messages.filter(turn => turn.contentContinuation && aiBrainContentSourceCurrent(turn)).map(turn => ({ turn, continuation: turn.contentContinuation }));
     const canvasStateForSave = serializeState();
@@ -11199,10 +11204,12 @@ async function saveBoardToServer(trigger = "manual") {
       ...(canvasStateForSave.metadata || {}),
       updatedAt: saveTimestamp
     };
+    const brandCoreForSave = serializeBrandCoreSnapshot();
+    if (approvedAvatar) brandCoreForSave.brandDNA.avatar = approvedAvatar;
     const payload = {
       name: `Campaign Canvas ${new Date().toISOString()}`,
       canvas_json: canvasStateForSave,
-      brand_core_snapshot: serializeBrandCoreSnapshot()
+      brand_core_snapshot: brandCoreForSave
     };
     const persistenceTarget = resolveBoardPersistenceTarget();
     const currentBoardId = persistenceTarget.boardId;
@@ -11283,6 +11290,13 @@ async function saveBoardToServer(trigger = "manual") {
     if (saveRequestId !== state.latestSaveRequestId) {
       console.warn('[Funklix Save Guard] Ignored stale save completion');
       return;
+    }
+    if (approvedAvatar) {
+      if (state.boardLoadGeneration !== boardGeneration) return false;
+      const savedAvatar = data.brand_core_snapshot?.brandDNA?.avatar;
+      if (savedAvatar?.userApproved !== true || savedAvatar.imageUrl !== approvedAvatar.imageUrl
+          || savedAvatar.generatedAt !== approvedAvatar.generatedAt) throw new Error('Avatar approval was not confirmed');
+      state.brandCore.brandDNA.avatar = savedAvatar;
     }
     const brainSaveCurrent = brainContinuations.filter(({ turn }) => aiBrainContentSourceCurrent(turn));
     console.log('Saved board response id:', data?.id);
@@ -11626,7 +11640,12 @@ function loadBrandBrainState() {
   state.brandDnaDraft = null;
   state.brandDnaReassessment = null;
   state.brandDnaLoading = false;
+  state.brandAvatarRequest?.abort();
+  state.brandAvatarRequest = null;
   state.brandAvatarLoading = false;
+  state.brandAvatarDraft = null;
+  state.brandAvatarDirection = "";
+  state.brandAvatarFeedback = null;
   state.brandFoundationTransitionInFlight = false;
 }
 
@@ -11639,7 +11658,12 @@ function resetBrandBrainForBoardHydration() {
   state.brandDnaDraft = null;
   state.brandDnaReassessment = null;
   state.brandDnaLoading = false;
+  state.brandAvatarRequest?.abort();
+  state.brandAvatarRequest = null;
   state.brandAvatarLoading = false;
+  state.brandAvatarDraft = null;
+  state.brandAvatarDirection = "";
+  state.brandAvatarFeedback = null;
   state.brandFoundationTransitionInFlight = false;
 }
 
@@ -11971,33 +11995,41 @@ function brandDnaResultHtml(result) {
 
 function renderBrandAvatarSection(result) {
   if (!result?.userApproved) return "";
-  const avatar = normalizeBrandAvatar(result.avatar);
-  const isLoading = Boolean(state.brandAvatarLoading);
+  const saved = normalizeBrandAvatar(result.avatar);
+  const draft = state.brandAvatarDraft || (saved?.userApproved ? null : saved);
+  const avatar = draft || saved;
   const hasAvatar = Boolean(avatar?.imageUrl);
+  const isLoading = state.brandAvatarLoading || state.brandFoundationTransitionInFlight;
+  const feedback = state.brandAvatarFeedback;
+  const canEdit = state.boardAccess?.canEdit;
   return `
     <div class="brand-dna-avatar-section">
       <div class="brand-dna-avatar-copy">
-        <span class="brand-dna-eyebrow">Phase 2</span>
         <h3>Brand Avatar</h3>
         <p>Visualize your brand personality as an avatar your AI can use across reviews, comments and future team workflows.</p>
       </div>
-      ${isLoading ? `<div class="brand-dna-loading">Generating Brand Avatar…</div>` : ""}
+      ${saved?.userApproved && saved.imageUrl && draft ? `
+        <figure class="brand-dna-avatar-preview">
+          <img class="brand-dna-avatar-image" src="${escapeHtml(saved.imageUrl)}" alt="" width="132" height="132" />
+          <figcaption>${escapeHtml(uiText("Saved Brand Avatar"))}</figcaption>
+        </figure>` : ""}
       ${hasAvatar ? `
         <div class="brand-dna-avatar-preview">
           <button type="button" class="brand-dna-avatar-image" id="brand-avatar-preview" aria-label="Open Brand Avatar preview">
             <img src="${escapeHtml(avatar.imageUrl)}" alt="Brand Avatar preview" />
           </button>
           <div class="brand-dna-avatar-details">
-            <strong>${avatar.userApproved ? "Accepted Brand Avatar" : "Generated Brand Avatar"}</strong>
+            <strong>${escapeHtml(uiText(avatar.userApproved ? "Saved Brand Avatar" : "Review generated Brand Avatar"))}</strong>
             <span>${escapeHtml(avatar.style || "semi-realistic symbolic figure")}${avatar.generatedAt ? ` · ${escapeHtml(new Date(avatar.generatedAt).toLocaleDateString())}` : ""}</span>
             ${avatar.prompt ? `<details><summary>Avatar prompt / description</summary><p>${escapeHtml(avatar.prompt)}</p></details>` : ""}
           </div>
         </div>` : `<div class="brand-dna-empty"><strong>No Brand Avatar yet.</strong><span>Generate a symbolic identity image from your accepted Brand DNA.</span></div>`}
-      <div class="brand-dna-actions brand-dna-avatar-actions">
-        ${hasAvatar && !avatar.userApproved ? `<button type="button" class="fk-btn fk-btn-primary" id="brand-avatar-accept" ${isLoading ? "disabled" : ""}>Accept Avatar</button>` : ""}
+      <div class="brand-dna-actions brand-dna-avatar-actions" ${canEdit ? "" : "hidden"}>
+        ${hasAvatar && draft ? `<button type="button" class="fk-btn fk-btn-primary" id="brand-avatar-accept" ${isLoading ? "disabled" : ""}>Accept Avatar</button>` : ""}
         <button type="button" class="fk-btn ${hasAvatar ? "fk-btn-secondary" : "fk-btn-primary"}" id="brand-avatar-generate" ${isLoading ? "disabled" : ""}>${hasAvatar ? "Regenerate" : "Generate Brand Avatar"}</button>
         ${hasAvatar ? `<button type="button" class="fk-btn fk-btn-ghost" id="brand-avatar-edit" ${isLoading ? "disabled" : ""}>Edit Prompt</button>` : ""}
       </div>
+      <p class="brand-dna-avatar-feedback" role="status">${escapeHtml(state.brandAvatarLoading ? uiText("Generating Brand Avatar…") : feedback ? uiText(feedback.message) + (feedback.reference ? " " + uiText("Reference") + " " + feedback.reference : "") : "")}</p>
     </div>`;
 }
 
@@ -12240,7 +12272,7 @@ function renderBrandDnaCard() {
   card.querySelector("#brand-avatar-accept")?.addEventListener("click", () => acceptBrandAvatar());
   card.querySelector("#brand-avatar-edit")?.addEventListener("click", () => editBrandAvatarPrompt());
   card.querySelector("#brand-avatar-preview")?.addEventListener("click", () => {
-    const imageUrl = state.brandCore?.brandDNA?.avatar?.imageUrl;
+    const imageUrl = (state.brandAvatarDraft || state.brandCore?.brandDNA?.avatar)?.imageUrl;
     if (imageUrl) openLightbox(imageUrl, "Brand Avatar preview");
   });
 }
@@ -12250,69 +12282,87 @@ function getAcceptedBrandDna() {
   return brandDNA?.primaryArchetype && brandDNA.userApproved ? brandDNA : null;
 }
 
-async function generateBrandAvatar(optionalUserDirection = "") {
+async function generateBrandAvatar(optionalUserDirection = state.brandAvatarDirection) {
+  const brandDNA = getAcceptedBrandDna();
+  if (!brandDNA || !state.boardAccess?.canEdit || state.brandAvatarLoading || state.brandFoundationTransitionInFlight) return;
+  const profile = window.FunklixBrandProfileSetup;
+  const boardId = state.currentBoardId || getBoardIdFromPath() || "";
+  const generation = state.boardLoadGeneration;
+  const controller = new AbortController();
+  const current = () => state.brandAvatarRequest === controller && generation === state.boardLoadGeneration;
   const exitOperation = Symbol('generateBrandAvatar');
   workspaceExitOperations.add(exitOperation);
-  try {
-  const brandDNA = getAcceptedBrandDna();
-  if (!brandDNA || state.brandAvatarLoading) return;
+  state.brandAvatarRequest = controller;
   state.brandAvatarLoading = true;
+  state.brandAvatarDirection = optionalUserDirection;
+  state.brandAvatarFeedback = null;
   renderBrandDnaCard();
   try {
     const response = await fetch("/api/generate-brand-avatar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        boardId: state.currentBoardId || getBoardIdFromPath() || "",
-        brandBrainData: state.brandCore,
-        brandDNA,
-        optionalUserDirection
-      })
+      body: JSON.stringify({ boardId, brandBrainData: state.brandCore, brandDNA, optionalUserDirection }),
+      signal: controller.signal
     });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload?.error || "Could not generate Brand Avatar");
-    if (!payload?.imageUrl) throw new Error("Brand Avatar response did not include an image URL.");
-    state.brandCore = normalizeBrandCoreState(state.brandCore);
-    state.brandCore.brandDNA = normalizeBrandDnaResult({ ...state.brandCore.brandDNA, userApproved: true }, true);
-    state.brandCore.brandDNA.avatar = normalizeBrandAvatar({
-      imageUrl: payload.imageUrl,
-      prompt: payload.prompt,
-      style: "semi-realistic symbolic figure",
-      generatedAt: payload.generatedAt || new Date().toISOString(),
-      logoReference: payload.logoReference || { available: false, used: false },
-      userApproved: false
-    });
-    saveBrandBrainState({ markDirty: true });
-  } catch (error) {
-    alert(error?.message || "Could not generate Brand Avatar right now.");
+    const payload = await response.json().catch(() => null);
+    if (!current()) return;
+    if (!response.ok || !profile.validGeneratedAvatarUrl(payload?.imageUrl)) {
+      state.brandAvatarFeedback = {
+        message: profile.avatarErrorMessage(response.ok ? 'AVATAR_STORAGE_URL_INVALID' : payload?.error?.code || payload?.code, response.status),
+        reference: profile.avatarErrorReference(response, payload)
+      };
+      return;
+    }
+    state.brandAvatarDraft = normalizeBrandAvatar({ ...payload, userApproved: false });
+  } catch {
+    if (current()) state.brandAvatarFeedback = { message: profile.avatarErrorMessage(controller.signal.aborted ? 'REQUEST_CANCELLED' : '') };
   } finally {
-    state.brandAvatarLoading = false;
-    renderBrandDnaCard();
+    if (state.brandAvatarRequest === controller) {
+      state.brandAvatarRequest = null;
+      state.brandAvatarLoading = false;
+      if (state.boardLoadGeneration === generation) renderBrandDnaCard();
+    }
+    workspaceExitOperations.delete(exitOperation);
   }
-  } finally { workspaceExitOperations.delete(exitOperation); }
 }
 
 async function acceptBrandAvatar() {
+  const dna = getAcceptedBrandDna();
+  const avatar = state.brandAvatarDraft || normalizeBrandAvatar(dna?.avatar);
+  if (!avatar?.imageUrl || avatar.userApproved || !dna || !state.boardAccess?.canEdit
+      || state.brandAvatarLoading || state.brandFoundationTransitionInFlight) return;
   const exitOperation = Symbol('acceptBrandAvatar');
   workspaceExitOperations.add(exitOperation);
-  try {
-  const avatar = normalizeBrandAvatar(state.brandCore?.brandDNA?.avatar);
-  if (!avatar?.imageUrl || !getAcceptedBrandDna() || state.brandFoundationTransitionInFlight) return;
+  const generation = state.boardLoadGeneration;
   state.brandFoundationTransitionInFlight = true;
-  state.brandCore.brandDNA.avatar = { ...avatar, userApproved: true };
-  saveBrandBrainState({ markDirty: true });
-  const persisted = await saveBoardToServer("brand-avatar-accept");
-  state.brandFoundationTransitionInFlight = false;
+  state.brandAvatarFeedback = null;
+  const approvedAvatar = { ...avatar, userApproved: true };
   renderBrandDnaCard();
-  if (persisted === true) showFirstCampaignRecommendation();
-  } finally { workspaceExitOperations.delete(exitOperation); }
+  try {
+    const persisted = await saveBoardToServer("brand-avatar-accept", { approvedAvatar });
+    if (generation !== state.boardLoadGeneration) return;
+    if (persisted === true) {
+      state.brandAvatarDraft = null;
+      state.brandAvatarDirection = "";
+      saveBrandBrainState({ markDirty: false });
+      showFirstCampaignRecommendation();
+    } else {
+      state.brandAvatarFeedback = { message: "Avatar approval could not be confirmed. Your draft is retained. Try again." };
+    }
+  } finally {
+    if (generation === state.boardLoadGeneration) {
+      state.brandFoundationTransitionInFlight = false;
+      renderBrandDnaCard();
+    }
+    workspaceExitOperations.delete(exitOperation);
+  }
 }
 
 function editBrandAvatarPrompt() {
-  const currentPrompt = state.brandCore?.brandDNA?.avatar?.prompt || "";
+  const currentPrompt = (state.brandAvatarDraft || state.brandCore?.brandDNA?.avatar)?.prompt || "";
   const direction = window.prompt(
     "Add direction for the next Brand Avatar generation.",
-    currentPrompt ? "Keep the same strategy, but adjust the visual expression." : ""
+    state.brandAvatarDirection || (currentPrompt ? "Keep the same strategy, but adjust the visual expression." : "")
   );
   if (!direction || !direction.trim()) return;
   generateBrandAvatar(direction.trim());

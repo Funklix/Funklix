@@ -474,6 +474,8 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${executablePath}\n`);
           })().catch(error => { console.error(error); process.exitCode = 1; });
           JS
+      - name: Check BW-49.2 Avatar reliability (mocked generation and Blob)
+        run: node scripts/check-bw49-2-avatar.js
       - name: Check BW-47.2–47.4 Brand Journey (mocked inference)
         run: node scripts/check-bw47-2-guided-brand-builder-browser.js
       - name: Check BW-49.1 website-first Brand Creation (fictional website and mocked inference)

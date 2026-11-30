@@ -786,3 +786,25 @@ html[data-theme=dark] .guided-brand-profile .profile-header{background:radial-gr
   .guided-brand-profile .creation-nav .creation-step[aria-current="step"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .creation-progress::before { border-top-color: Highlight; }
 }
+
+.profile-avatar-feedback,
+.brand-dna-avatar-feedback {
+  overflow-wrap: anywhere;
+}
+.profile-avatar-feedback:empty,
+.brand-dna-avatar-feedback:empty {
+  display: none;
+}
+
+figure.brand-dna-avatar-preview {
+  margin: 0;
+  flex-wrap: wrap;
+}
+figure.brand-dna-avatar-preview img {
+  max-width: 100%;
+  object-fit: cover;
+  cursor: default;
+}
+.brand-dna-avatar-actions[hidden] {
+  display: none;
+}

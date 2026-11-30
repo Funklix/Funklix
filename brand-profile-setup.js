@@ -128,6 +128,43 @@
   function hasAvatarImage(avatar) {
     return typeof avatar?.imageUrl === 'string' && /^(https:\/\/|\/(?!\/))/.test(avatar.imageUrl);
   }
+  function validGeneratedAvatarUrl(value) {
+    if (typeof value !== 'string' || !/^https:\/\/[^/\\]/.test(value) || /[\s\\]/.test(value)) return false;
+    try {
+      const url = new URL(value);
+      return !!url.hostname && !url.username && !url.password;
+    } catch { return false; }
+  }
+  const AVATAR_ERROR_MESSAGES = Object.freeze({
+    PROVIDER_NOT_CONFIGURED: 'The Avatar image service needs to be configured. Contact your workspace administrator.',
+    PROVIDER_AUTH_FAILED: 'The Avatar image service rejected its credentials. Contact your workspace administrator.',
+    PROVIDER_UNAVAILABLE: 'The Avatar image service is temporarily unavailable. Your Brand DNA is saved. Try again.',
+    AVATAR_MODEL_UNAVAILABLE: 'The Avatar image model is unavailable. Contact your workspace administrator.',
+    PROVIDER_RATE_LIMITED: 'The Avatar image service is busy. Wait a little before trying again.',
+    PROVIDER_TIMEOUT: 'Avatar generation timed out. Your Brand DNA is saved. Try again.',
+    INVALID_PROVIDER_RESPONSE: 'The Avatar image service returned an unreadable response. Try again.',
+    AVATAR_IMAGE_INVALID: 'The Avatar image service returned no usable image. Try again.',
+    AVATAR_REQUEST_REJECTED: 'The Avatar image service declined the request. Adjust the optional direction or contact support.',
+    AVATAR_STORAGE_NOT_CONFIGURED: 'Avatar image storage needs to be configured. Contact your workspace administrator.',
+    AVATAR_PERSISTENCE_FAILED: 'We could not save the Avatar image. Your Brand DNA is saved. Try again.',
+    AVATAR_STORAGE_URL_INVALID: 'We could not verify the saved Avatar image link. Try again.',
+    AVATAR_DNA_REQUIRED: 'Save and confirm Brand DNA before generating an avatar.',
+    REQUEST_CANCELLED: 'Avatar generation was interrupted. Your direction is retained. Try again when ready.',
+    AUTHENTICATION_REQUIRED: 'Your session expired. Sign in again. Your inputs are retained.',
+    PERMISSION_DENIED: 'You do not have permission to change this Brand. Your inputs are retained.',
+    STALE_UPDATE: REVISION_CONFLICT
+  });
+  const AVATAR_FALLBACK = 'Avatar generation could not be confirmed. Your direction is retained. Try again.';
+  function avatarErrorMessage(code, status) {
+    if (Object.hasOwn(AVATAR_ERROR_MESSAGES, code)) return AVATAR_ERROR_MESSAGES[code];
+    if (status === 504) return 'The Avatar request timed out. Your Brand DNA is saved. Try again.';
+    if (status === 429) return AVATAR_ERROR_MESSAGES.PROVIDER_RATE_LIMITED;
+    return AVATAR_FALLBACK;
+  }
+  function avatarErrorReference(response, payload) {
+    const id = payload?.requestId || response?.headers?.get('X-Request-ID');
+    return typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id) ? id : '';
+  }
   function acceptedAvatar(brand) {
     const dna = brand?.brand_core?.brandDNA, avatar = dna?.avatar;
     return dna?.userApproved === true && avatar?.userApproved === true && hasAvatarImage(avatar) ? avatar : null;
@@ -226,7 +263,7 @@
     let alive = true, flight = null;
     const pendingWrite = {};
     let pendingLogo = null;
-    let brainDraft = null, enrichmentController = null, discoveryLoad = null;
+    let brainDraft = null, enrichmentController = null, discoveryLoad = null, avatarController = null;
     const enrichmentTiles = new WeakMap();
     const initialStep = BUILDER.find(([id]) => id === options.initialBuilder);
     const state = {
@@ -244,7 +281,7 @@
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
       dnaDraftRevision: options.pendingData?.dnaDraftRevision, avatarDraftRevision: options.pendingData?.avatarDraftRevision,
-      personalityErrors: {}, enrichmentFeedback: {}, enrichmentField: null,
+      personalityErrors: {}, avatarErrorReference: '', enrichmentFeedback: {}, enrichmentField: null,
       readOnly: options.brand.access?.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(options.brand.access?.role)
     };
     function editableCore(core) {
@@ -1058,6 +1095,10 @@
         pendingWrite.command = null; pendingWrite.token = null;
         state.brand = brand; baseline = stable({ name: brand.name.trim(), website: normalizedWebsite(brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || ''), core: editableCore(brand.brand_core) }); state.dirty = contentDirty(); state.readOnly = brand.access.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(brand.access.role);
         state.revisionConflict = false;
+        if (state.personalityErrors.avatar === REVISION_CONFLICT) {
+          state.personalityErrors.avatar = '';
+          state.avatarErrorReference = '';
+        }
         state.syncRequired = !!brand.logo_url && !await verifyLogo(brand.logo_url);
         state.logo = state.syncRequired ? 'Logo saved. Synchronization needed.' : brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.';
         state.message = 'Latest Brand loaded. Your unsaved inputs are retained; review them before saving.';
@@ -1087,17 +1128,33 @@
     function generateAvatar() {
       return generatePersonality('avatar', 'Generating Brand Avatar…', async () => {
         if (contentDirty() || !avatarCanGenerate(state.brand.brand_core?.brandDNA)) { state.message = 'Save and confirm Brand DNA before generating an avatar.'; return false; }
-        const result = await jsonRequest('/api/generate-brand-avatar', 'POST', { brandId: state.brand.id, revision: state.brand.revision,
-          brandBrainData: clone(state.brand.brand_core), brandDNA: clone(state.brand.brand_core.brandDNA), optionalUserDirection: state.avatarDirection });
-        if (!result?.response.ok || !/^https:\/\//.test(result.payload?.imageUrl || '')) {
-          state.message = result ? errorText(result.response, 'Avatar generation failed. Retry safely.', result.payload) : 'Avatar generation failed. Retry safely.'; return false;
+        const controller = new root.AbortController();
+        avatarController = controller;
+        state.avatarErrorReference = '';
+        let result;
+        try {
+          result = await jsonRequest('/api/generate-brand-avatar', 'POST', { brandId: state.brand.id, revision: state.brand.revision,
+            brandBrainData: clone(state.brand.brand_core), brandDNA: clone(state.brand.brand_core.brandDNA), optionalUserDirection: state.avatarDirection }, controller.signal);
+        } catch {
+          if (current()) state.message = avatarErrorMessage(controller.signal.aborted ? 'REQUEST_CANCELLED' : '');
+          return false;
+        } finally { avatarController = null; }
+        if (!result) return false;
+        const { response, payload } = result;
+        if (!response.ok || !validGeneratedAvatarUrl(payload?.imageUrl)) {
+          state.avatarErrorReference = avatarErrorReference(response, payload);
+          const fallback = avatarErrorMessage(response.ok ? 'AVATAR_STORAGE_URL_INVALID' : payload?.error?.code || payload?.code, response.status);
+          const sharedError = [401, 403, 404, 409].includes(response.status) || payload?.code === 'DATABASE_UNAVAILABLE';
+          state.message = sharedError ? errorText(response, fallback, payload) : fallback;
+          return false;
         }
-        state.avatarDraft = { ...clone(result.payload), userApproved: false }; state.avatarDraftRevision = state.brand.revision;
+        state.avatarDraft = { ...clone(payload), userApproved: false }; state.avatarDraftRevision = state.brand.revision;
         state.message = 'Review generated Brand Avatar'; return true;
       });
     }
     async function generatePersonality(kind, label, generate) {
       if (!current() || state.readOnly || state.pending) return false;
+      if (kind === 'avatar') { state.avatarErrorReference = ''; state.personalityErrors.avatar = ''; }
       const success = await run(label, generate);
       state.personalityErrors[kind] = success ? '' : state.message;
       changed();
@@ -1120,6 +1177,7 @@
         if (canonical?.avatar) dna.avatar = canonical.avatar;
         else delete dna.avatar;
       }
+      if (kind === 'avatar') state.avatarErrorReference = '';
       const saved = await save({ operation: `accept_${kind}`, dna });
       state.personalityErrors[kind] = saved ? '' : state.message;
       if (saved) {
@@ -1145,7 +1203,7 @@
     return { state, current, discover, loadDiscovery, cancelDiscovery, changeDiscovery, approveIdentity, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
       discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
       generateAvatar, acceptAvatar: () => acceptPersonality('avatar'), contentDirty,
-      subscribe(fn) { notify = fn; }, invalidate() { alive = false; discoveryLoad?.abort(); enrichmentController?.abort(); state.discovery = null; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
+      subscribe(fn) { notify = fn; }, invalidate() { alive = false; avatarController?.abort(); discoveryLoad?.abort(); enrichmentController?.abort(); state.discovery = null; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
 
@@ -2241,11 +2299,19 @@
       if (compact) preview.classList.add('profile-avatar-picture-compact');
       load();
     }
+    function renderAvatarFeedback(parent) {
+      const feedback = node('p', '', parent);
+      feedback.className = 'profile-avatar-feedback';
+      feedback.setAttribute('role', 'status');
+      const message = s.pending === 'Generating Brand Avatar…' ? s.pending : s.personalityErrors.avatar;
+      if (!message) return;
+      feedback.textContent = t(message);
+      if (s.avatarErrorReference) feedback.append(' ', t('Reference'), ' ', s.avatarErrorReference);
+    }
     function renderJourneyAvatar(section, model) {
       const { dna, avatar } = model;
       const progress = model.chapters.brand_avatar;
       const canGenerate = avatarCanGenerate(dna);
-      if (s.personalityErrors.avatar && s.personalityErrors.avatar !== s.message && !progress.stale) node('p', t(s.personalityErrors.avatar), section);
       const stage = node('div', '', section); stage.className = 'profile-avatar-stage';
       for (const [value, draft] of [[s.avatarDraft, true], [avatar, false]]) {
         if (!value) continue;
@@ -2284,6 +2350,7 @@
           generate.className = 'fk-btn '+(s.avatarDraft ? 'fk-btn-secondary' : 'fk-btn-primary');
         }
       }
+      renderAvatarFeedback(actions);
       const future = node('details', '', section); future.className = 'profile-avatar-future';
       node('summary', t('What’s next for your Brand Avatar?'), future);
       node('p', t('Your approved avatar appears on Home. Future releases aim to let it answer brand questions, brainstorm with your team and give brand-aligned feedback in Campaign Canvas.'), future);
@@ -2634,7 +2701,8 @@
       if (phase < 2 && record && !record.id && !s.discovering) {
         node('p', t('These discoveries are available while this session is open.'), section);
       }
-      if (!s.discovering && (s.message || s.pending)) node('p', t(s.pending || s.message), section).className = 'profile-feedback';
+      const inlineAvatar = s.creationPhase === 3 && (s.pending === 'Generating Brand Avatar…' || s.message && s.message === s.personalityErrors.avatar);
+      if (!s.discovering && !inlineAvatar && (s.message || s.pending)) node('p', t(s.pending || s.message), section).className = 'profile-feedback';
       const footer = node('div', '', layout); footer.className = 'creation-actions';
       if (phase > 0) button('Back', footer, () => goToCreation(phase - 1), 'creation-back');
       if (phase < 4) button('Continue', footer, () => goToCreation(phase + 1), 'creation-next');
@@ -2929,6 +2997,7 @@
           button(saved?.imageUrl ? 'Regenerate Avatar' : 'Generate Avatar', section, () => { void session.generateAvatar(); });
           if (s.avatarDraft) button('Save Avatar', section, () => { void session.acceptAvatar(); });
         }
+        renderAvatarFeedback(section);
       } else if (SECTIONS[s.section] === 'Team and permissions') { options.renderTeam?.(section, s.brand);
         if (!s.brand.access.canManageBrandMembers) node('p', t('Your access is read-only'), section);
       } else if (SECTIONS[s.section] === 'Campaign Sync') {
@@ -2964,7 +3033,9 @@
       if (s.addedCount) node('p', t('{count} details added from the website.').replace('{count}', s.addedCount), container).setAttribute('role', 'status');
       if (s.autoKeys.length && !s.pending) button('Retry adding website details', container, () => { void session.retryAutomatic(); });
       const inlinePending = step && enrichment.sections[step[0]] && s.pending === 'Preparing enrichment draft…';
-      const feedback = node('p', inlinePending ? '' : t(s.pending || s.message), container); feedback.className = 'profile-feedback';
+      const avatarSection = s.builder === 'brand_avatar' || !step && s.section === 6;
+      const inlineAvatar = avatarSection && (s.pending === 'Generating Brand Avatar…' || s.message && s.message === s.personalityErrors.avatar);
+      const feedback = node('p', inlinePending || inlineAvatar ? '' : t(s.pending || s.message), container); feedback.className = 'profile-feedback';
       if (!step) feedback.setAttribute('role', 'status');
       const actions = node('div', '', container); actions.className = 'profile-actions';
       if (!s.readOnly) {
@@ -3091,5 +3162,5 @@
     });
     dialog.showModal(); keep.focus();
   }
-  return Object.freeze({ SECTIONS, FIELDS, readiness, confirmedValue, acceptedAvatar, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
+  return Object.freeze({ SECTIONS, FIELDS, readiness, confirmedValue, acceptedAvatar, avatarErrorMessage, avatarErrorReference, validGeneratedAvatarUrl, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
 }));

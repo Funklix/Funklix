@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
-const { B, W, EMAIL, clone } = require('./fixtures/bw36-13r5-local-runtime');
+const { B, D, W, EMAIL, clone } = require('./fixtures/bw36-13r5-local-runtime');
 const { sections } = require('../brand-enrichment-contract');
 const homeFixture = require('./fixtures/home-browser');
 const output = 'work/bw47-2/screenshots';
@@ -481,8 +481,11 @@ async function runPersonalityJourney(browser) {
       const body = route.request().postDataJSON();
       calls.push({ kind, body });
       assert.equal(body.brandId, B);
-      if (kind === 'dna' && failDna || kind === 'avatar' && failAvatar) {
-        return route.fulfill({ status: 503, json: { error: 'Fixture provider failure' } });
+      if (kind === 'dna' && failDna) return route.fulfill({ status: 503, json: { error: 'Fixture provider failure' } });
+      if (kind === 'avatar' && failAvatar) {
+        return route.fulfill({ status: 502, json: {
+          code: 'AVATAR_PERSISTENCE_FAILED', requestId: '539bf688-57e6-41f2-acd1-1dc8e7cb6bcb', retryable: true
+        } });
       }
       const response = await r.request('POST', endpoint, body);
       return route.fulfill({ status: response.statusCode, json: response.body });
@@ -610,6 +613,7 @@ async function runPersonalityJourney(browser) {
     await key('Generate Avatar').click();
     await idle();
     assert.equal(await state('brand_avatar'), 'attention');
+    assert.match(await page.locator('.profile-avatar-feedback').textContent(), /We could not save the Avatar image.*539bf688/);
     failAvatar = false;
     await key('Generate Avatar').click();
     await idle();
@@ -670,6 +674,9 @@ async function runPersonalityJourney(browser) {
     await page.reload();
     await page.waitForFunction(() => state.workspaceCatalog.status === 'ready');
     await open(f, 'en', { id: B, workspace_id: W });
+    await chapter('brand_avatar');
+    assert.equal(await page.locator('[data-avatar-result="approved"] img').getAttribute('src'), recoveryUrl);
+    assert.equal(await page.locator('[data-avatar-result="draft"]').count(), 0);
     await chapter('brand_identity');
     assert.equal(await page.locator('.profile-color-swatches li > span').count(), 3);
     assert.equal(await page.locator('[data-brand-visual="logo"] img').getAttribute('src'), `/api/brands/${B}/logo?revision=1`);
@@ -682,6 +689,27 @@ async function runPersonalityJourney(browser) {
     await page.setViewportSize({ width: 375, height: 1000 });
     await chapter('brand_avatar');
     assert.equal(await page.locator('[data-section-title]').textContent(), 'Lerne deine Marke kennen ✨');
+    const beforeReplacement = clone(canonical().brandDNA.avatar);
+    const writesBeforeReplacement = profileWrites().length;
+    await key('Avatar direction').fill('Warm replacement direction');
+    await key('Regenerate Avatar').press('Enter');
+    await idle();
+    assert.equal(await page.locator('[data-avatar-result="draft"] img').getAttribute('src'), avatarUrl);
+    failAvatar = true;
+    await key('Regenerate Avatar').press('Enter');
+    await idle();
+    assert.match(await page.locator('.profile-avatar-feedback').textContent(), /Das Avatar-Bild konnte nicht gespeichert werden.*Referenz/);
+    assert.equal(await key('Avatar direction').inputValue(), 'Warm replacement direction');
+    assert.equal(await page.locator('[data-avatar-result="approved"] img').getAttribute('src'), recoveryUrl);
+    assert.equal(await page.locator('[data-avatar-result="draft"] img').getAttribute('src'), avatarUrl);
+    assert.deepEqual(canonical().brandDNA.avatar, beforeReplacement);
+    assert.equal(profileWrites().length, writesBeforeReplacement);
+    failAvatar = false;
+    await key('Regenerate Avatar').press('Enter');
+    await idle();
+    assert.equal(calls.at(-1).body.optionalUserDirection, 'Warm replacement direction');
+    assert.equal(await page.locator('.profile-avatar-feedback').textContent(), '');
+    assert.equal(profileWrites().length, writesBeforeReplacement);
     await shot('11-german-mobile', '.profile-builder-nav');
     for (const width of [1440, 768, 320]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -700,13 +728,80 @@ async function runPersonalityJourney(browser) {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     await chapter('brand_dna');
     await shot('12-dark-mode', '.profile-builder-nav');
-    assert.deepEqual(calls.map(call => call.kind), ['dna', 'dna', 'avatar', 'avatar', 'avatar', 'dna'], 'Every personality inference request came from an explicit action');
+    assert.deepEqual(calls.map(call => call.kind), ['dna', 'dna', 'avatar', 'avatar', 'avatar', 'dna', 'avatar', 'avatar', 'avatar'], 'Every personality inference request came from an explicit action');
     assert.deepEqual(r.db.boards, snapshot);
     assert.deepEqual(f.errors, []);
   } finally {
     f.writes.length = 0;
     await f.close();
   }
+}
+
+async function runLegacyBoardAvatar(browser) {
+  const saved = 'https://localhost/saved-avatar.png';
+  const draft = 'https://localhost/draft-avatar.png';
+  const f = await homeFixture(browser)({ empty: true, prepare: runtime => {
+    runtime.db.boards[0].brand_core_snapshot.brandDNA = { userApproved: true, primaryArchetype: 'Creator', secondaryArchetype: 'Sage',
+      avatar: { imageUrl: saved, userApproved: true } };
+  } });
+  const { page } = f;
+  let failGeneration = false;
+  let approvalResponse = 'failed';
+  const directions = [];
+  const writes = [];
+  for (const url of [saved, draft]) await page.route(url, route => route.fulfill({
+    contentType: 'image/png', path: path.join(__dirname, 'fixtures/brand-avatar-original.png')
+  }));
+  await page.route('**/api/generate-brand-avatar', async route => {
+    directions.push(route.request().postDataJSON().optionalUserDirection);
+    await route.fulfill(failGeneration
+      ? { status: 502, json: { code: 'AVATAR_PERSISTENCE_FAILED' } }
+      : { status: 200, json: { imageUrl: draft, prompt: 'Draft direction' } });
+  });
+  await page.route('**/api/boards/'+D, async route => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const snapshot = route.request().postDataJSON().brand_core_snapshot;
+    writes.push(snapshot);
+    if (approvalResponse === 'failed') return route.fulfill({ status: 500, json: { error: 'Fixture declined save' } });
+    const readback = approvalResponse === 'mismatched' ? f.r.db.boards[0].brand_core_snapshot : snapshot;
+    return route.fulfill({ status: 200, json: { id: D, updated_at: new Date().toISOString(), brand_core_snapshot: readback,
+      access: { role: 'owner', canEdit: true, canView: true, canViewBoardBrandCore: true } } });
+  });
+  try {
+    await page.evaluate(() => setActiveView('brand-core'));
+    const controls = page.locator('.brand-dna-avatar-section');
+    await controls.waitFor();
+    const currentAvatar = () => page.evaluate(() => state.brandCore.brandDNA.avatar.imageUrl);
+    const images = () => controls.locator('img').evaluateAll(elements => elements.map(image => image.getAttribute('src')));
+    assert.deepEqual(await images(), [saved]);
+    await page.evaluate(() => generateBrandAvatar('Warm studio light'));
+    assert.equal(await currentAvatar(), saved);
+    assert.deepEqual(await images(), [saved, draft]);
+    assert.ok(await controls.locator('figure img').evaluate(image => image.getBoundingClientRect().width <= 132));
+    assert.equal(writes.length, 0);
+
+    failGeneration = true;
+    await controls.locator('#brand-avatar-generate').press('Enter');
+    await page.waitForFunction(() => !state.brandAvatarLoading);
+    assert.match(await controls.locator('[role=status]').innerText(), /could not save the Avatar image/);
+    assert.deepEqual(directions, ['Warm studio light', 'Warm studio light']);
+    assert.deepEqual(await images(), [saved, draft]);
+
+    for (const result of ['failed', 'mismatched', 'confirmed']) {
+      approvalResponse = result;
+      await controls.locator('#brand-avatar-accept').press('Enter');
+      await page.waitForFunction(() => !state.brandFoundationTransitionInFlight);
+      assert.equal(await currentAvatar(), result === 'confirmed' ? draft : saved);
+      if (result !== 'confirmed') {
+        assert.match(await controls.locator('[role=status]').innerText(), /draft is retained/);
+        assert.deepEqual(await images(), [saved, draft]);
+      }
+    }
+    assert.equal(writes.length, 3);
+    assert.ok(writes.every(snapshot => snapshot.brandDNA.avatar.userApproved === true && snapshot.brandDNA.avatar.imageUrl === draft));
+    assert.equal(await page.evaluate(() => state.brandAvatarDraft), null);
+    assert.equal(f.r.db.brands[0].brand_core.brandDNA?.avatar, undefined);
+  } finally { await f.close(); }
 }
 
 async function runNativeZoom() {
@@ -757,6 +852,7 @@ async function runNativeZoom() {
     for (const language of ['en', 'de']) await runJourney(browser, language);
     await runViewer(browser);
     await runPersonalityJourney(browser);
+    await runLegacyBoardAvatar(browser);
   } finally {
     await browser.close();
   }
