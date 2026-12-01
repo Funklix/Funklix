@@ -67,7 +67,7 @@ function runtime(options = {}) {
     throw new Error(`Unimplemented local query: ${sql}`);
   }
   const pool = { query, connect: async () => { if (db.failConnect) throw new Error('private connection details'); return { query, release() {} }; } };
-  const env = { BRAND_KNOWLEDGE_REVIEW_KEY: 'fictional-review-signing-key-at-least-32-bytes', AUTH_SECRET: 'fictional-local-session-secret', POSTGRES_URL: 'postgres://unused@db.fixture.supabase.co/local', OPENAI_API_KEY: 'fictional-provider-token', SUPABASE_SERVICE_ROLE_KEY: 'fictional-storage-token', NODE_ENV: 'production' };
+  const env = { BRAND_KNOWLEDGE_REVIEW_KEY: 'fictional-review-signing-key-at-least-32-bytes', AUTH_SECRET: 'fictional-local-session-secret', POSTGRES_URL: 'postgres://unused@db.fixture.supabase.co/local', OPENAI_API_KEY: 'fictional-provider-token', BLOB_READ_WRITE_TOKEN: 'fictional-blob-token', SUPABASE_SERVICE_ROLE_KEY: 'fictional-storage-token', NODE_ENV: 'production' };
   const suggestions = { brandCore: 'Local website positioning', valueProposition: 'Local website benefit', toneOfVoice: ['Clear'], messagingPillars: ['Reliable'], personas: [{ name: 'Local audience', note: 'Local needs' }], contentGuidelines: ['Concise'], dosAndDonts: { dos: ['Be clear'], donts: [] }, brandVoiceExamples: { good: 'Clear copy', avoid: '' }, keywords: ['local'], brandAssets: { domain: 'https://example.test/', logo: '', colors: ['#123456'], typography: 'Sans', references: [] } };
   const website = { source: { url: 'https://example.test/' }, internalHtml: '<html><head><title>Local Brand</title><link rel="logo" href="/logo.png"></head><body><header><img class="logo" src="/logo.png"></header><h1>Reliable local Brand</h1><p>' + 'Useful local brand information. '.repeat(20) + '</p></body></html>' };
   async function externalFetch(url, init) {
@@ -98,7 +98,7 @@ function runtime(options = {}) {
       if (!name.startsWith('.')) return localRequire(name);
       const resolved = localRequire.resolve(name), relative = path.relative(ROOT, resolved);
       if (relative === 'api/_boards-storage.js') return { pool, ensureBoardsTable: async () => {}, reconcileBrandRelationship: async () => {} };
-      if (relative === 'api/_image-storage.js') return { uploadGeneratedImage: async () => ({imageUrl:'https://example.test/generated-avatar.png'}) };
+      if (relative === 'api/_image-storage.js') return { uploadImageBuffer: async () => ({imageUrl:'https://example.test/generated-avatar.png'}) };
       if (relative === 'api/_document-records.js') return { pool, ensureDocumentTables: async () => {} };
       if (relative === 'api/_document-storage.js') return { deletePrivate: async () => { throw new Error('Document operations forbidden'); } };
       if (relative === 'api/_website-retrieval.js') { const real = localRequire(name); return { ...real, retrieveWebsiteText: async () => clone(website) }; }

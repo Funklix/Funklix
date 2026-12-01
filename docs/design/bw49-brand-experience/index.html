@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brand Creation · Tendra One design study</title>
+  <link rel="icon" href="../../../assets/brand/tendra-one-symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../../styles.css">
+  <link rel="stylesheet" href="prototype.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body class="study">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="masthead">
+    <a class="wordmark" href="#discover"><img src="../../../assets/brand/tendra-one-symbol.svg" alt="" width="34" height="28">Tendra One</a>
+    <div class="mast-actions"><span>Design prototype</span><button type="button" id="theme" aria-pressed="false">Dark mode</button></div>
+  </header>
+  <div class="shell">
+    <aside class="rail">
+      <div class="identity"><span class="monogram" aria-hidden="true">TL</span><div><strong>TLDR</strong><small>Example Brand</small></div></div>
+      <nav aria-label="Brand Creation phases">
+        <p>Brand Creation</p>
+        <ol>
+          <li><a href="#discover" data-phase="discover"><span>1</span> Meet your brand</a></li>
+          <li><a href="#overview" data-phase="overview"><span>2</span> Get to know your brand</a></li>
+          <li><a href="#dna" data-phase="dna"><span>3</span> Discover its DNA</a></li>
+          <li><a href="#avatar" data-phase="avatar"><span>4</span> Bring it to life</a></li>
+          <li><a href="#handoff" data-phase="handoff"><span>5</span> Create together</a></li>
+        </ol>
+      </nav>
+      <a class="profile-link" href="#profile">Brand Profile <span aria-hidden="true">→</span></a>
+    </aside>
+    <main id="content" class="content" tabindex="-1">
+      <section data-screen="discover" aria-labelledby="discover-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 1 of 5</p><h1 id="discover-title" tabindex="-1">Meet your brand<span>.</span></h1><p>Start with your website. Review what Tendra One finds and decide what belongs in your Brand Profile.</p></header>
+        <div class="grid hero-grid">
+          <section class="card lead-card">
+            <h2>Find your brand</h2>
+            <form id="website">
+              <label for="domain">Company website</label>
+              <input id="domain" type="url" autocomplete="url" placeholder="https://yourbrand.com">
+              <p class="subtle">Use the website your customers know.</p>
+              <button class="primary" type="submit">Review sample discovery <span aria-hidden="true">→</span></button>
+            </form>
+            <details class="disclosure"><summary>Continue with a description</summary><label for="description">Describe what your brand does</label><textarea id="description" rows="3"></textarea><a class="secondary" href="#overview">View sample overview</a></details>
+          </section>
+          <section class="discovery-art" aria-label="What website research looks for">
+            <div class="research-hero">
+              <div class="research-window"><span aria-hidden="true">◉</span><span>Company website</span></div>
+              <div class="research-line" aria-hidden="true"></div>
+              <div class="research-item">What you do</div>
+              <div class="research-item">Who you serve</div>
+              <div class="research-item">How you introduce yourself</div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section data-screen="discovery" hidden aria-labelledby="discovery-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 1 of 5</p><h1 id="discovery-title" tabindex="-1">Meet TLDR<span>.</span></h1><p>Review the sample identity and research summary before continuing.</p></header>
+        <div class="grid hero-grid">
+          <section class="card lead-card">
+            <div class="identity big-brand"><span class="monogram" aria-hidden="true">TL</span><div><h2>TLDR</h2><small>tldr.example</small></div></div>
+            <p class="body-large">TLDR helps creators capture and share livestream highlights.</p>
+            <span class="badge review">Identity needs review</span>
+            <details class="disclosure"><summary>Review website findings</summary><p>The sample homepage describes clipping moments from a live broadcast and preparing them for social sharing.</p><p><strong>Logo</strong> · No confirmed logo. Initials are shown until an official asset is approved.</p></details>
+            <a class="primary" href="#overview">Confirm sample identity <span aria-hidden="true">→</span></a>
+          </section>
+          <aside class="card sidebar-card">
+            <h2>What we found</h2>
+            <dl class="facts"><dt>Business</dt><dd>Livestream highlights</dd><dt>Audience</dt><dd>Creators and streaming teams</dd><dt>Website findings</dt><dd>Sample homepage summary</dd></dl>
+            <a class="text-link" href="#discover">Use a different website</a>
+          </aside>
+        </div>
+      </section>
+      <section data-screen="overview" hidden aria-labelledby="overview-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 2 of 5</p><h1 id="overview-title" tabindex="-1">Get to know your brand<span>.</span></h1><p>Review TLDR’s most important details before discovering its personality.</p></header>
+        <div class="grid overview-grid">
+          <div class="card insights">
+            <div class="section-head"><div><h2>Brand overview</h2><p class="subtle">Review how TLDR is described.</p></div><span class="badge review">2 to review</span></div>
+            <article class="insight"><div><h3>What you do</h3><p>TLDR helps creators capture and share livestream highlights.</p><span class="badge saved">Confirmed</span></div><button class="secondary" data-field="What you do" data-value="TLDR helps creators capture and share livestream highlights.">Edit</button></article>
+            <article class="insight"><div><h3>The value you create</h3><p>Turn the best moments of a long stream into clips worth sharing.</p><span class="badge review">Suggested</span></div><button class="secondary" data-field="The value you create" data-value="Turn the best moments of a long stream into clips worth sharing.">Review</button></article>
+            <article class="insight"><div><h3>Who you serve</h3><p>Independent livestream creators and the small teams behind them.</p><span class="badge review">Suggested</span></div><button class="secondary" data-field="Who you serve" data-value="Independent livestream creators and the small teams behind them.">Review</button></article>
+          </div>
+          <footer class="phase-footer"><a class="text-link" href="#discovery">Back</a><button class="primary" type="button" id="review-suggestions">Review 2 suggestions <span aria-hidden="true">→</span></button></footer>
+          <aside class="card sidebar-card topics">
+            <h2>Explore by topic</h2>
+            <details><summary>Purpose and Direction</summary><p>Mission, positioning, vision and the problem TLDR solves.</p></details>
+            <details><summary>Audience and Offers</summary><p>Audience segments, personas, offers and proof.</p></details>
+            <details><summary>Voice and Messaging</summary><p>Tone, writing guidance, examples and messaging pillars.</p></details>
+            <details><summary>Values and Principles</summary><p>Values and the decisions they guide.</p></details>
+            <details class="disclosure"><summary>Answer follow-up questions</summary><label for="question">What’s hardest about sharing a moment after a livestream ends?</label><textarea id="question" rows="3"></textarea><p class="subtle">An example of contextual field assistance.</p></details>
+          </aside>
+        </div>
+      </section>
+      <section data-screen="dna" hidden aria-labelledby="dna-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 3 of 5</p><h1 id="dna-title" tabindex="-1">Discover its DNA<span>.</span></h1><p>Review the personality that connects TLDR’s purpose, voice and visual identity.</p></header>
+        <div class="dna-hero">
+          <div><span class="badge review">DNA draft</span><h2>The Creator<span>.</span></h2><p>TLDR gives creators the tools to make something lasting from a fleeting moment.</p></div>
+          <div class="dna-secondary"><span>Supporting archetype</span><strong>The Sage</strong><p>Clear guidance helps creators find the moment worth keeping.</p></div>
+        </div>
+        <div class="signal-grid">
+          <section class="card signal"><h3>Tone &amp; messaging</h3><p>Direct, encouraging and practical. Lead with the moment the creator will remember.</p></section>
+          <section class="card signal"><h3>Mission &amp; audience</h3><p>Give busy livestream creators a simpler way to carry great moments beyond the broadcast.</p></section>
+          <section class="card signal"><h3>Visual direction</h3><p>Studio lighting, a confident silhouette and a focused deep-violet accent.</p></section>
+        </div>
+        <details class="card evidence"><summary>Why this fits TLDR</summary><p>The sample offer focuses on making clips and sharing creative work, which supports Creator. The focus on quickly identifying highlights is a secondary Sage signal. Review the underlying website and confirmed Profile fields before approving.</p><p>Use verbs that describe what creators can make. Show the creative payoff before explaining the workflow.</p></details>
+        <footer class="phase-footer"><a class="text-link" href="#overview">Back</a><a class="primary" href="#avatar">Approve sample DNA <span aria-hidden="true">→</span></a></footer>
+      </section>
+      <section data-screen="avatar" hidden aria-labelledby="avatar-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 4 of 5</p><h1 id="avatar-title" tabindex="-1">Bring it to life<span>.</span></h1><p>Give TLDR a face that reflects the personality you approved.</p></header>
+        <div class="grid avatar-grid">
+          <figure class="portrait" data-portrait>
+            <img src="avatar-study.webp" width="800" height="800" alt="Sample Brand Avatar. A creative producer in a violet studio, facing the camera.">
+            <div class="portrait-empty" hidden><span aria-hidden="true">✦</span><p id="portrait-empty-label">Your Avatar will appear here</p></div>
+            <figcaption><span>TLDR · Brand Avatar</span><span id="portrait-status">Preview draft</span></figcaption>
+          </figure>
+          <div class="card lead-card avatar-controls">
+            <div class="section-head"><div><h2 id="avatar-state-title">Meet your Avatar</h2><p id="avatar-state-copy">Review the portrait before making it the face of TLDR.</p></div><span class="badge saved">DNA approved</span></div>
+            <dl class="facts"><dt>Primary personality</dt><dd>The Creator</dd><dt>Supporting archetype</dt><dd>The Sage</dd></dl>
+            <div class="avatar-configuration">
+              <label for="direction">Creative direction <span class="subtle">(optional)</span></label>
+              <textarea id="direction" rows="2" placeholder="e.g. Warm studio lighting and a confident, open expression"></textarea>
+            </div>
+            <p id="avatar-error" role="status" hidden>The Avatar image service is temporarily unavailable. Your Brand DNA is saved. Try again.</p>
+            <div class="choice-row"><a class="primary" id="avatar-primary" href="#avatar/approved">Approve sample Avatar <span aria-hidden="true">→</span></a><a class="text-link" id="avatar-secondary" href="#avatar/ready">Regenerate</a></div>
+            <details class="disclosure"><summary>Preview Avatar states</summary><ul class="state-links"><li><a href="#avatar/ready">Ready</a></li><li><a href="#avatar/generating">Generating</a></li><li><a href="#avatar">Draft reveal</a></li><li><a href="#avatar/error">Failed replacement</a></li><li><a href="#avatar/approved">Approved</a></li></ul></details>
+          </div>
+        </div>
+      </section>
+      <section data-screen="handoff" hidden aria-labelledby="handoff-title">
+        <header class="heading"><p class="eyebrow">Brand Creation · Phase 5 of 5</p><h1 id="handoff-title" tabindex="-1">Create together<span>.</span></h1><p>Pick up with TLDR’s saved Profile, or use it to start your first campaign.</p></header>
+        <section class="card lead-card"><div class="identity"><img class="mini-portrait" src="avatar-study.webp" width="64" height="64" alt="Sample approved TLDR Avatar"><div><h2>TLDR</h2><small>Approved DNA and Avatar</small></div></div><a class="primary" href="#profile">Open Brand Profile <span aria-hidden="true">→</span></a></section>
+      </section>
+      <section data-screen="profile" hidden aria-labelledby="profile-title">
+        <header class="heading"><p class="eyebrow">TLDR</p><h1 id="profile-title" tabindex="-1">Brand Profile<span>.</span></h1><p>Manage the saved knowledge, identity and access for your Brand.</p></header>
+        <div class="card profile-index">
+          <span>Brand Foundation</span><span>Audience and Offers</span><span>Voice and Messaging</span><span>Values and Principles</span>
+          <span>Brand Identity and Assets</span><span>Founder Story</span><span>Brand DNA</span><span>Brand Avatar</span><span>Brand Learnings</span><span>Team and permissions</span><span>Campaign Sync</span>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="review-dialog" aria-labelledby="review-title">
+    <div class="section-head"><h2 id="review-title">Review suggested details</h2><form method="dialog"><button class="secondary">Close</button></form></div>
+    <p class="subtle">Choose the changes you would include in this sample review.</p>
+    <label class="review-choice"><input type="checkbox" checked><span><strong>The value you create</strong><small>Turn the best moments of a long stream into clips worth sharing.</small></span></label>
+    <label class="review-choice"><input type="checkbox" checked><span><strong>Who you serve</strong><small>Independent livestream creators and the small teams behind them.</small></span></label>
+    <details class="disclosure"><summary>Review sources</summary><p>Sample website summary · Homepage introduction and feature descriptions.</p></details>
+    <div class="choice-row"><a class="primary" href="#dna">Continue to sample DNA <span aria-hidden="true">→</span></a></div>
+  </dialog>
+  <dialog id="field-dialog" aria-labelledby="field-title">
+    <div class="section-head"><h2 id="field-title"></h2><form method="dialog"><button class="secondary">Close</button></form></div>
+    <label for="field-value">Proposed Profile text</label><textarea id="field-value" rows="3"></textarea>
+    <details class="disclosure"><summary>Improve with AI</summary><p>In the product, request a field suggestion here and compare it with the saved text before review.</p></details>
+    <details class="disclosure"><summary>Review sources</summary><p>Sample website summary · Homepage introduction and feature descriptions.</p></details>
+    <details class="disclosure"><summary>Answer a follow-up question</summary><label for="field-question">What would you say to a creator trying TLDR for the first time?</label><textarea id="field-question" rows="2"></textarea></details>
+    <details class="disclosure"><summary>Review and save</summary><p>In the product, the protected change preview shows what will be updated before you confirm. This study keeps edits in this dialog.</p></details>
+  </dialog>
+</body>
+</html>
