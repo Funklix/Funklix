@@ -478,7 +478,7 @@ jobs:
         run: node scripts/check-bw49-2-avatar.js
       - name: Check BW-47.2–47.4 Brand Journey (mocked inference)
         run: node scripts/check-bw47-2-guided-brand-builder-browser.js
-      - name: Check BW-49.1 website-first Brand Creation (fictional website and mocked inference)
+      - name: Check BW-49.1 and BW-49.3 Brand Creation (fictional research and inference)
         run: node scripts/check-bw49-1-brand-creation-browser.js
       - name: Preserve BW-49.1 Brand Creation screenshots
         if: always()
@@ -486,6 +486,13 @@ jobs:
         with:
           name: bw49-1-brand-creation-postgres-${{ matrix.postgres }}
           path: work/bw49-1/screenshots/
+          if-no-files-found: error
+      - name: Preserve BW-49.3 Brand Creation screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw49-3-brand-creation-postgres-${{ matrix.postgres }}
+          path: work/bw49-3/screenshots/
           if-no-files-found: error
       - name: Preserve BW-47.2 Guided Brand Builder screenshots
         if: always()

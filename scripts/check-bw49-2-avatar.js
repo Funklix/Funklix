@@ -39,6 +39,8 @@ async function invoke(overrides = {}, { live = false } = {}) {
         assert.equal(request.quality, 'high');
         assert.equal(request.n, 1);
         assert.equal(request.output_format, 'png');
+        assert.equal(request.background, 'transparent');
+        assert.match(request.prompt, /Isolate the figure against full transparency/);
         assert.match(request.prompt, /Creator[\s\S]*Soft evening light/);
         return imageResponse();
       },
@@ -91,6 +93,36 @@ if (process.argv.includes('--live')) {
     assert.equal(res.body.userApproved, undefined);
     assert.deepEqual(calls, ['provider', 'storage']);
     assert.equal(traces.at(-1).code, 'AVATAR_DRAFT_READY');
+  });
+
+  test('preserves a PNG containing a fully transparent pixel and supports the single-call compatibility fallback', async () => {
+    // Two pixels, one entirely transparent, generated as 8-bit RGBA PNG.
+    const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGPIM3b/z8DAwAAAC4MB6CO3t3cAAAAASUVORK5CYII=', 'base64');
+    for (const fallback of [false, true]) {
+      let generated = 0, uploaded = 0;
+      const expected = fallback ? png : transparentPng;
+      const { res } = await invoke({
+        env: { OPENAI_API_KEY: 'test', BLOB_READ_WRITE_TOKEN: 'test', ...(fallback ? { BRAND_AVATAR_OPAQUE_FALLBACK: 'true' } : {}) },
+        requestImage: async (_url, { body }) => {
+          generated++;
+          const request = JSON.parse(body);
+          assert.equal(request.background, fallback ? undefined : 'transparent');
+          assert.equal(request.output_format, 'png');
+          assert.match(request.prompt, fallback ? /restrained studio background/ : /full transparency/);
+          return imageResponse(expected.toString('base64'));
+        },
+        uploadImage: async ({ buffer, mimeType }) => {
+          uploaded++;
+          assert.deepEqual(buffer, expected);
+          assert.equal(mimeType, 'image/png');
+          return { imageUrl };
+        }
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.imageUrl, imageUrl);
+      assert.equal(generated, 1);
+      assert.equal(uploaded, 1);
+    }
   });
 
   test('configuration and DNA checks run before provider or storage calls', async () => {

@@ -3366,8 +3366,9 @@ function retainPendingBrandProfile() {
   if (!profile || !brandProfileController.belongsToAccount(state.user)) return;
   if (profile.readOnly) { pendingBrandProfileData.delete(profile.brand.id); return; }
   const hasSuggestions = Object.keys(profile.enrichment?.fields || {}).length;
+  const creationPhase = profile.creationPhase ?? profile.creationResume;
   if (profile.file || profile.candidate || profile.dnaDraft || profile.avatarDraft || profile.avatarDirection || Object.keys(profile.proposals).length
-      || hasSuggestions || profile.research || profile.discovery || profile.creationPhase !== null || profile.discoveryDraft || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
+      || hasSuggestions || profile.research || profile.discovery || creationPhase !== null || profile.discoveryDraft || Object.keys(profile.questionByField).length || Object.keys(profile.laterFields).length) {
     pendingBrandProfileData.set(profile.brand.id, { account: state.user, workspaceId: profile.brand.workspace_id, file: profile.file, fileData: profile.fileData,
       candidate: profile.candidate ? clonePlainObject(profile.candidate) : null, proposals: clonePlainObject(profile.proposals),
       proposalChoices: clonePlainObject(profile.proposalChoices), proposalErrors: clonePlainObject(profile.proposalErrors),
@@ -3378,8 +3379,8 @@ function retainPendingBrandProfile() {
       enrichmentEdits: clonePlainObject(profile.enrichmentEdits), enrichmentEditErrors: clonePlainObject(profile.enrichmentEditErrors),
       research: profile.research ? clonePlainObject(profile.research) : null,
       discovery: profile.discovery ? clonePlainObject(profile.discovery) : null,
-      creationPhase: profile.creationPhase, creationManual: profile.creationManual, creationName: profile.creationName,
-      creationInput: profile.creationPhase !== null ? clonePlainObject(profile.researchEntry) : null,
+      creationPhase, creationManual: profile.creationManual, creationName: profile.creationName,
+      creationInput: creationPhase !== null ? clonePlainObject(profile.researchEntry) : null,
       discoveryDraft: profile.discoveryDraft,
       laterFields: clonePlainObject(profile.laterFields), questionByField: clonePlainObject(profile.questionByField)
     });
@@ -3449,11 +3450,12 @@ function renderGuidedBrandProfile(detail) {
     onSnapshot: openCampaignBrandSnapshot,
     hasProject: () => !!projectSetupContext && projectSetupContext.account === state.user && projectSetupContext.generation === state.workspaceCatalog.generation,
     onContinue: continueBrandProfileProject,
-    onCreationContinue: async () => {
+    onCreationContinue: async function continueCreation() {
       if (projectSetupContext) {
         if (guardBrandProfileLeave(continueBrandProfileProject)) await continueBrandProfileProject();
         return;
       }
+      if (!guardBrandProfileLeave(continueCreation)) return;
       const workspaceSelected = state.workspaceCatalog.activeWorkspaceId === workspace.id;
       if (!workspaceSelected || !selectSessionBrand(brand.id)) return;
       setAppMode('canvas'); setActiveView('home'); renderWorkspaceSidebar();
@@ -20606,7 +20608,7 @@ workspaceSidebarController = window.FunklixWorkspaceSidebar?.create({
   onBrand: selectSessionBrand,
   onBeforeBrandAction: action => { if (guardBrandProfileLeave(action)) action(); },
   onCreateBrand: createSidebarBrand,
-  onOpenBrand: target => openRegularBrandProfile(target, null, true),
+  onOpenBrand: target => openRegularBrandProfile({ ...target, section: 'Overview' }),
   onDeleteBrand: (brand, origin) => openBrandDeletion(brand, origin),
   onRename: renameSessionWorkspace,
   onCreate: createFirstSessionWorkspace,
