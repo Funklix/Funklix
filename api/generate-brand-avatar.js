@@ -19,7 +19,7 @@ function cleanList(value = [], maxItems = 8) {
     .slice(0, maxItems);
 }
 
-function buildAvatarPrompt({ brandBrainData = {}, brandDNA = {}, optionalUserDirection = "", brandBrainContext }) {
+function buildAvatarPrompt({ brandBrainData = {}, brandDNA = {}, optionalUserDirection = "", brandBrainContext, transparent }) {
   const brandAssets = brandBrainData?.brandAssets && typeof brandBrainData.brandAssets === "object" ? brandBrainData.brandAssets : {};
   const primaryArchetype = cleanText(brandDNA.primaryArchetype, 80) || "brand personality";
   const secondaryArchetype = cleanText(brandDNA.secondaryArchetype, 80) || "supporting brand energy";
@@ -59,7 +59,8 @@ Image requirements:
 - Emotionally expressive, suitable as an identity card / AI assistant avatar.
 - Strongly aligned with the primary archetype and subtly influenced by the secondary archetype.
 - Use brand colors and recommended visual direction as styling influence.
-- Premium editorial quality, polished lighting, clear silhouette, centered composition, refined background.
+- Premium editorial quality, polished lighting, clear silhouette and centered composition.
+- ${transparent ? "Isolate the figure against full transparency. Keep the edges clean and omit scenery, backdrop and cast shadow." : "Use a restrained studio background."}
 - Make it reusable for Brand Brain identity, AI Review comments, and future AI workflow anchors.
 
 Avoid:
@@ -159,8 +160,9 @@ function createHandler({
       }
 
       stage = 'prompt';
+      const transparent = env.BRAND_AVATAR_OPAQUE_FALLBACK !== 'true';
       const brandBrainContext = buildBrandBrainContext(boardId, brandBrainData);
-      const prompt = buildAvatarPrompt({ brandBrainData, brandDNA, optionalUserDirection, brandBrainContext });
+      const prompt = buildAvatarPrompt({ brandBrainData, brandDNA, optionalUserDirection, brandBrainContext, transparent });
       const logoAsset = brandBrainData?.brandAssets?.logoAsset;
       const logoAvailable = !!brandBrainData?.brandAssets?.logo && logoAsset?.status === 'persisted';
 
@@ -177,7 +179,8 @@ function createHandler({
         response = await requestImage('https://api.openai.com/v1/images/generations', {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: AVATAR_MODEL, prompt, size: '1024x1024', quality: 'high', output_format: 'png', n: 1 }),
+          body: JSON.stringify({ model: AVATAR_MODEL, prompt, size: '1024x1024', quality: 'high', output_format: 'png', n: 1,
+            ...(transparent ? { background: 'transparent' } : {}) }),
           signal
         });
       } catch { return providerFailure(); }

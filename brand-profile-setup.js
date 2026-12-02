@@ -21,16 +21,20 @@
     ['brand_avatar', 'Brand Avatar', 'Give your brand’s personality a face and bring it into your team’s world.', 6],
     ['review', 'Review & Continue', 'Review drafts or continue with what you have saved.', 10]
   ];
-  const CREATION_PHASES = [
-    ['Meet your brand', '🌍'], ['Get to know your brand', '💡'], ['Discover its DNA', '🧬'],
-    ['Bring it to life', '✨'], ['Create together', '🚀']
+  const CREATION_PHASES = ['Meet your brand', 'Get to know your brand', 'Discover its DNA', 'Bring it to life', 'Create together'];
+  const CREATION_INSIGHTS = [['brandCore', 'What you do'], ['valueProposition', 'The value you create'], ['personas', 'Who you serve']];
+  const CREATION_TOPICS = [
+    ['purpose', 'Purpose and direction', ['mission', 'vision']],
+    ['voice_messaging', 'Voice & Messaging', ['toneOfVoice', 'messagingPillars']],
+    ['values', 'Values and principles', ['values']]
   ];
-  const ONBOARDING_GROUPS = ['brand_foundation', 'audience_offers', 'voice_messaging'];
   const savedWebsite = brand => brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || '';
   function creationStart(brand) {
     const core = brand.brand_core || {};
+    if (acceptedAvatar(brand)) return 4;
+    if (avatarCanGenerate(core.brandDNA)) return 3;
     const moduleContent = Array.isArray(core.customTiles) ? core.customTiles.map(tile => tile?.content) : [];
-    return core.brandDNA?.userApproved === true || meaningful([core.brandCore, core.valueProposition, core.personas,
+    return meaningful([core.brandCore, core.valueProposition, core.personas,
       core.toneOfVoice, core.messagingPillars, core.offers, moduleContent]) ? 1 : 0;
   }
   const FIELD_HELP = {
@@ -272,11 +276,12 @@
       builder: initialStep?.[0] || (options.initialSection ? null : 'discover'), editField: null,
       discovery: clone(options.pendingData?.discovery || null),
       creationPhase: options.creationJourney ? options.pendingData?.creationPhase ?? creationStart(options.brand) : null,
+      creationResume: options.pendingData?.creationPhase ?? null,
       creationManual: options.creationManual === true || options.pendingData?.creationManual === true,
       creationName: options.pendingData?.creationName ?? '',
       creationRescan: false, discoveryError: '', discovering: false,
       discoveryDraft: options.pendingData?.discoveryDraft === true, revisionConflict: false,
-      research: clone(options.pendingData?.research || null), researchEntry: options.creationJourney && options.pendingData?.creationInput ? clone(options.pendingData.creationInput) : { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
+      research: clone(options.pendingData?.research || null), researchEntry: options.pendingData?.creationInput ? clone(options.pendingData.creationInput) : { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
       enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
@@ -561,7 +566,10 @@
             state.questionByField[item.id] ||= { field: item.id, language: draft.language, items: [item], answers: {} };
           }
         }
-        if (!record.domain) state.creationManual = true;
+        if (!record.domain) {
+          state.creationManual = true;
+          if (state.creationPhase === 0 && state.creationResume === null) state.creationPhase = 1;
+        }
         changed();
       } catch { /* Saved Brand Profile remains available independently of discovery. */ }
       finally { discoveryLoad = null; }
@@ -1211,6 +1219,7 @@
     const doc = container.ownerDocument;
     const session = createSession({...options,confirmEnrichmentReview: (preview, review) => confirmEnrichmentReview(preview,review)}), s = session.state;
     let fileInput = null, lastFocusKey = null, hasRendered = false, updateWebsiteDraft = () => {};
+    let creationField = null;
     const failedAvatarImages = new Set();
     let refreshJourney = () => {};
     const learnings = root.FunklixBrandLearnings?.create({ brand: s.brand, workspaceId:options.getContext().workspaceId, document: doc, language: options.language, fetchImpl: options.fetchImpl, current: session.current });
@@ -1254,7 +1263,7 @@
         s.dirty = true;
         const status = input.closest('.profile-field-card')?.querySelector('.profile-field-status');
         if (status && !s.builder) status.textContent = t('Unsaved changes');
-        if (s.builder && input.closest('[data-builder-field]')) refreshJourney();
+        if (s.builder && s.creationPhase === null && input.closest('[data-builder-field]')) refreshJourney();
       }); return input;
     }
     function readable(value, parent) {
@@ -1404,7 +1413,7 @@
       if (message) {
         const status = node('p', t(message), parent);
         status.className = 'profile-field-result';
-        status.setAttribute('role', 'status');
+        if (s.creationPhase === null) status.setAttribute('role', 'status');
       }
     }
     function fieldActions(key, parent) {
@@ -1729,6 +1738,7 @@
         goToCreation(step === 'brand_dna' ? 2 : 3);
         return;
       }
+      s.creationResume = s.creationPhase ?? s.creationResume;
       s.creationPhase = null;
       s.builder = step;
       s.section = BUILDER.find(([id]) => id === step)[3];
@@ -1742,6 +1752,7 @@
       container.querySelector('#profile-builder-field-'+key)?.focus();
     }
     function goToProfile(index) {
+      s.creationResume = s.creationPhase ?? s.creationResume;
       s.creationPhase = null;
       s.builder = null;
       s.section = index;
@@ -1972,7 +1983,7 @@
         const progress = node('p', t(s.pending), toolbar);
         progress.setAttribute('role', 'status');
       }
-      const entries = model.fields.filter(field => field.chapter === step && (s.creationPhase === null || enrichment.onboardingFields.includes(field.key)));
+      const entries = model.fields.filter(field => field.chapter === step);
       const keys = entries.map(field => field.key);
       const generatable = entries.filter(field => field.supported).map(field => field.key);
       const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
@@ -2006,14 +2017,7 @@
         exclusions.replaceChildren();
         for (const {key, reason} of latest.excluded) node('li', enrichmentLabel(key)+' · '+t(reason), exclusions);
         for (const key of results) {
-          const accept = section.querySelector('[data-profile-key="accept-enrichment-'+key+'"]');
-          if (accept) accept.disabled = s.readOnly || !!s.pending || !latest.accepted.includes(key);
-          const feedback = section.querySelector('.profile-enrichment-proposal[data-field="'+key+'"] .profile-proposal-exclusion');
-          if (feedback) {
-            const reason = latest.excluded.find(item => item.key === key)?.reason;
-            feedback.textContent = reason ? t(reason) : '';
-            feedback.hidden = !reason;
-          }
+          refreshFieldEligibility(key, section, latest);
         }
       }
       const cards = node('div', '', section);
@@ -2021,93 +2025,106 @@
       const nextField = entries.find(field => field.attention || field.draft)
         || entries.find(field => field.applicable && !field.saved && !s.laterFields[field.key]);
       for (const entry of entries) {
-        const { key, value, saved: populated, accepted, current, unsaved } = entry;
         const card = node('article', '', cards);
         card.className = 'profile-builder-field';
-        card.dataset.builderField = key;
+        card.dataset.builderField = entry.key;
         if (nextField === entry) card.classList.add('profile-builder-field-next');
         const heading = node('div', '', card);
         heading.className = 'profile-builder-field-heading';
-        const fieldTitle = node('h4', enrichmentLabel(key), heading);
-        fieldTitle.id = 'profile-builder-field-'+key;
+        const fieldTitle = node('h4', enrichmentLabel(entry.key), heading);
+        fieldTitle.id = 'profile-builder-field-'+entry.key;
         fieldTitle.tabIndex = -1;
         card.setAttribute('aria-labelledby', fieldTitle.id);
-        const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
-        const field = s.enrichment?.fields[key];
-        const deferred = s.laterFields[key] || record?.decision === 'postponed';
-        const statuses = node('div', '', heading); statuses.className = 'profile-builder-statuses';
-        if (s.creationPhase !== null) {
-          const draftStatus = entry.attention ? 'attention' : entry.draft ? 'draft' : null;
-          showJourneyState(node('span', '', statuses), entry.saved ? entry.status : draftStatus || entry.status);
-          if (entry.saved && draftStatus) showJourneyState(node('span', '', statuses), draftStatus);
-        }
-        if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
-        if (populated && key !== 'brandAssets') {
-          const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
-          const saved = node(compact ? 'details' : 'div', '', card);
-          saved.className = 'profile-builder-saved';
-          if (compact) {
-            saved.dataset.disclosure = 'builder-value:'+key;
-            node('summary', t('View saved value'), saved);
-          }
-          readable(value, saved);
-        }
-        if (deferred) node('p', t('Deferred for later'), card).className = 'profile-builder-description';
-        if (accepted) sourceDetails(accepted, card, 'builder-saved:'+key,
-          entry.confirmed ? 'View sources' : 'View historical sources');
-        if (!s.readOnly && current.available && (generatable.includes(key) || !enrichment.modules.includes(key))) {
-          const edit = node('details', '', card);
-          edit.dataset.disclosure = 'builder-edit:'+key;
-          edit.open = s.editField === key || unsaved;
-          if (edit.open) edit.dataset.keepOpen = '';
-          node('summary', t(populated ? 'Edit saved field' : 'Write myself'), edit).dataset.profileKey = 'builder-edit-'+key;
-          fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
-          button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
-        }
-        fieldEnrichmentFeedback(key, card);
-        if (field && (enrichment.isReviewItem(field) || activeDraft)) {
-          renderDraftField([key,field], card, true, plan, refreshEligibility, true);
-        }
-        if (enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
-        const coaching = node('div', '', card);
-        coaching.className = 'profile-field-coaching';
-        const [explanation, reflection] = FIELD_COACHING[key];
-        for (const [action, copy] of [['Explain it', explanation], ['Challenge this', reflection]]) {
-          const info = node('details', '', coaching);
-          info.dataset.disclosure = action+':'+key;
-          node('summary', t(action), info).dataset.profileKey = action+':'+key;
-          if (action === 'Challenge this') node('p', t('Reflection prompt'), info).className = 'profile-coaching-label';
-          node('p', t(copy), info);
-        }
-        if (s.readOnly) continue;
-        const actions = node('div', '', card);
-        actions.className = 'profile-review-actions';
-        if (!generatable.includes(key)) {
-          button('Edit in Advanced options', actions, () => options.onAdvanced(session), 'builder-advanced-'+key);
-          continue;
-        }
-        const scope = { section: step, targetFields: [key] };
-        const canImprove = enrichment.improvementValue(key, current.value) !== null;
-        const pendingSuggestion = enrichment.isSuggestion(activeDraft?.fields[key]);
-        if (pendingSuggestion) node('p', t('Review the current draft before requesting a replacement.'), card);
-        const outcome = activeDraft?.fields[key] && enrichment.outcome(activeDraft.fields[key]);
-        const needsRetry = !!s.enrichmentFeedback[key] || ['quality_withheld', 'invalid_field'].includes(outcome);
-        if (!pendingSuggestion) button(needsRetry ? 'Try AI again' : canImprove ? 'Improve with AI' : 'Suggest with AI', actions, () => {
-          const answers = needsRetry && (s.questionByField[key]?.answers || {});
-          const input = answers ? Object.entries(answers).filter(([, answer]) => answer.trim()).map(([id, answer]) => ({ id, answer })) : [];
-          void session.enrichProfile({ ...scope, action: 'suggest', field: key, ...(canImprove ? { intent: 'improve' } : {}), ...(input.length ? { answers: input } : {}) }, { guided: true });
-        }, 'suggest-'+key);
-        const label = pendingSuggestion ? 'Refine with AI' : 'Help me figure it out';
-        button(label, actions, () => {
-          if (s.questionByField[key]?.language === options.language()) { s.questions = s.questionByField[key]; render(); }
-          else void session.enrichProfile({ ...scope, action: 'questions', field: key }, { guided: true });
-        }, 'questions-'+key);
-        if (!field && !deferred) button('Complete later', actions, () => { s.laterFields[key] = true; render(); }, 'later-'+key);
-        renderBuilderQuestion(key, card, scope, canImprove);
+        node('div', '', heading).className = 'profile-builder-statuses';
+        renderBuilderField(entry, card, plan, refreshEligibility);
       }
       s.editField = null;
       refreshEligibility();
-      if (s.creationPhase === null && (step === 'audience_offers' || step === 'brand_identity')) renderBuilderDestinations(step, section);
+      if (step === 'audience_offers' || step === 'brand_identity') renderBuilderDestinations(step, section);
+    }
+    function refreshFieldEligibility(key, section, plan) {
+      const accept = section.querySelector('[data-profile-key="accept-enrichment-'+key+'"]');
+      if (accept) accept.disabled = s.readOnly || !!s.pending || !plan.accepted.includes(key);
+      const feedback = section.querySelector('.profile-enrichment-proposal[data-field="'+key+'"] .profile-proposal-exclusion');
+      if (feedback) {
+        const reason = plan.excluded.find(item => item.key === key)?.reason;
+        feedback.textContent = reason ? t(reason) : '';
+        feedback.hidden = !reason;
+      }
+    }
+    function renderBuilderField(entry, card, plan, refreshEligibility, focused = false) {
+      const { key, chapter: step, value, saved: populated, accepted, current, unsaved } = entry;
+      const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
+      const field = s.enrichment?.fields[key];
+      const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
+      const deferred = s.laterFields[key] || record?.decision === 'postponed';
+      if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
+      if (populated && key !== 'brandAssets') {
+        const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
+        const saved = node(compact ? 'details' : 'div', '', card);
+        saved.className = 'profile-builder-saved';
+        if (compact) {
+          saved.dataset.disclosure = 'builder-value:'+key;
+          node('summary', t('View saved value'), saved);
+        }
+        readable(value, saved);
+      }
+      if (deferred) node('p', t('Deferred for later'), card).className = 'profile-builder-description';
+      if (accepted) sourceDetails(accepted, card, 'builder-saved:'+key,
+        entry.confirmed ? 'View sources' : 'View historical sources');
+      if (!s.readOnly && current.available && (entry.supported || !enrichment.modules.includes(key))) {
+        const collapsed = !focused || enrichment.isSuggestion(field) && !unsaved;
+        const edit = node(collapsed ? 'details' : 'div', '', card);
+        if (collapsed) {
+          edit.dataset.disclosure = 'builder-edit:'+key;
+          edit.open = s.editField === key || unsaved;
+          if (edit.open) edit.dataset.keepOpen = '';
+          node('summary', t(populated ? 'Edit saved field' : 'Write myself'), edit).dataset.profileKey = (focused ? 'focused-edit-' : 'builder-edit-')+key;
+        }
+        fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
+        button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
+      }
+      fieldEnrichmentFeedback(key, card);
+      if (!(focused && s.readOnly) && field && (enrichment.isReviewItem(field) || activeDraft)) {
+        renderDraftField([key,field], card, true, plan, refreshEligibility, true);
+      }
+      if (enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
+      if (focused && s.readOnly) return;
+      const coaching = node('div', '', card);
+      coaching.className = 'profile-field-coaching';
+      const [explanation, reflection] = FIELD_COACHING[key];
+      for (const [action, copy] of [['Explain it', explanation], ['Challenge this', reflection]]) {
+        const info = node('details', '', coaching);
+        info.dataset.disclosure = action+':'+key;
+        node('summary', t(action), info).dataset.profileKey = action+':'+key;
+        if (action === 'Challenge this') node('p', t('Reflection prompt'), info).className = 'profile-coaching-label';
+        node('p', t(copy), info);
+      }
+      if (s.readOnly) return;
+      const actions = node('div', '', card);
+      actions.className = 'profile-review-actions';
+      if (!entry.supported) {
+        button('Edit in Advanced options', actions, () => options.onAdvanced(session), 'builder-advanced-'+key);
+        return;
+      }
+      const scope = { section: step, targetFields: [key] };
+      const canImprove = enrichment.improvementValue(key, current.value) !== null;
+      const pendingSuggestion = enrichment.isSuggestion(activeDraft?.fields[key]);
+      if (pendingSuggestion) node('p', t('Review the current draft before requesting a replacement.'), card);
+      const outcome = activeDraft?.fields[key] && enrichment.outcome(activeDraft.fields[key]);
+      const needsRetry = !!s.enrichmentFeedback[key] || ['quality_withheld', 'invalid_field'].includes(outcome);
+      if (!pendingSuggestion) button(needsRetry ? 'Try AI again' : canImprove ? 'Improve with AI' : 'Suggest with AI', actions, () => {
+        const answers = needsRetry && (s.questionByField[key]?.answers || {});
+        const input = answers ? Object.entries(answers).filter(([, answer]) => answer.trim()).map(([id, answer]) => ({ id, answer })) : [];
+        void session.enrichProfile({ ...scope, action: 'suggest', field: key, ...(canImprove ? { intent: 'improve' } : {}), ...(input.length ? { answers: input } : {}) }, { guided: true });
+      }, 'suggest-'+key);
+      const label = pendingSuggestion ? 'Refine with AI' : 'Help me figure it out';
+      button(label, actions, () => {
+        if (s.questionByField[key]?.language === options.language()) { s.questions = s.questionByField[key]; render(); }
+        else void session.enrichProfile({ ...scope, action: 'questions', field: key }, { guided: true });
+      }, 'questions-'+key);
+      if (!field && !deferred) button('Complete later', actions, () => { s.laterFields[key] = true; render(); }, 'later-'+key);
+      renderBuilderQuestion(key, card, scope, canImprove);
     }
     function renderBuilderDestinations(step, section) {
       const panel = node('aside', '', section);
@@ -2188,9 +2205,10 @@
         }, true, `dna-${key}`);
       }
     }
-    function renderDnaResult(parent, dna, status) {
+    function renderDnaResult(parent, dna, status, inCreation = false) {
       if (!dna || !Object.keys(DNA_FIELDS).some(key => meaningful(dna[key]))) return null;
       const result = node('article', '', parent); result.className = 'profile-personality-result';
+      result.classList.toggle('creation-dna-result', inCreation);
       showJourneyState(node('p', '', result), status);
       const cards = node('div', '', result); cards.className = 'profile-archetype-cards';
       for (const [key, label] of Object.entries(DNA_FIELDS).slice(0, 2)) {
@@ -2201,17 +2219,34 @@
         node('p', t(label), archetype);
         sectionIcon(1, node('h4', t(name), archetype));
         if (Object.hasOwn(ARCHETYPE_MEANINGS, name)) node('p', t(ARCHETYPE_MEANINGS[name]), archetype);
+        const confidence = dna[key === 'primaryArchetype' ? 'primaryConfidence' : 'secondaryConfidence'];
+        if (inCreation && Number.isFinite(confidence) && confidence >= 0 && confidence <= 100) {
+          node('small', t('Confidence {score}%').replace('{score}', confidence), archetype);
+        }
       }
-      if (meaningful(dna.personality)) readable(dna.personality, result);
+      const summary = meaningful(dna.personality) ? dna.personality : inCreation && typeof dna.reasoning === 'string'
+        ? dna.reasoning.trim().split(/(?<=[.!?])\s+/u)[0] : '';
+      if (meaningful(summary)) {
+        const personality = inCreation ? node('div', '', result) : result;
+        if (inCreation) {
+          personality.className = 'creation-dna-personality';
+          node('h4', t('Brand personality'), personality);
+        }
+        readable(summary, personality);
+      }
+      if (inCreation) renderCreationDnaSignals(dna, result);
       const explanation = node('details', '', result);
       explanation.dataset.disclosure = 'journey-dna-evidence:'+status;
       node('summary', t('Why this personality fits'), explanation);
-      for (const key of ['reasoning', 'positioning', 'recommendedVoice', 'recommendedVisualDirection']) {
+      for (const key of inCreation ? ['reasoning'] : ['reasoning', 'positioning', 'recommendedVoice', 'recommendedVisualDirection']) {
         if (!meaningful(dna[key])) continue;
         node('h4', t(DNA_FIELDS[key]), explanation); readable(dna[key], explanation);
       }
-      if (meaningful(dna.signals)) {
-        node('h4', t('Brand signals'), explanation); readable(dna.signals, explanation);
+      const signalKeys = ['toneSignals', 'messagingSignals', 'missionSignals', 'audienceSignals', 'visualSignals'];
+      const otherSignals = inCreation && object(dna.signals)
+        ? Object.fromEntries(Object.entries(dna.signals).filter(([key]) => !signalKeys.includes(key))) : dna.signals;
+      if (meaningful(otherSignals)) {
+        node('h4', t('Brand signals'), explanation); readable(otherSignals, explanation);
       }
       if (Array.isArray(dna.alternatives) && dna.alternatives.some(item => meaningful(item?.archetype))) {
         node('h4', t('Alternatives'), explanation);
@@ -2222,11 +2257,33 @@
       }
       return result;
     }
+    function renderCreationDnaSignals(dna, parent) {
+      const signals = dna.signals || {};
+      const groups = [
+        ['Tone & messaging', [['Tone signals', signals.toneSignals], ['Messaging signals', signals.messagingSignals]]],
+        ['Mission & audience', [['Mission signals', signals.missionSignals], ['Audience signals', signals.audienceSignals]]],
+        ['Visual direction', [['Visual signals', signals.visualSignals], ['Recommended visual direction', dna.recommendedVisualDirection]]],
+        ['Communication recommendations', [['Recommended voice', dna.recommendedVoice], ['Positioning', dna.positioning]]]
+      ];
+      const grid = node('div', '', parent); grid.className = 'creation-dna-signals';
+      for (const [label, values] of groups) {
+        const populated = values.filter(([, value]) => meaningful(value));
+        if (!populated.length) continue;
+        const card = node('section', '', grid);
+        node('h4', t(label), card);
+        for (const [name, value] of populated) {
+          node('h5', t(name), card);
+          readable(value, card);
+        }
+      }
+      if (!grid.childElementCount) grid.remove();
+    }
     function renderJourneyDna(section, model) {
+      const inCreation = s.creationPhase === 2;
       const { dna } = model;
       const progress = model.chapters.brand_dna;
-      if (s.dnaDraft) {
-        const draft = renderDnaResult(section, s.dnaDraft, 'draft');
+      if (s.dnaDraft && (!inCreation || !s.readOnly)) {
+        const draft = renderDnaResult(section, s.dnaDraft, 'draft', inCreation);
         if (draft) {
           const reflection = node('details', '', draft); reflection.dataset.disclosure = 'journey-dna-reflection';
           node('summary', t('Does this feel like your brand?'), reflection);
@@ -2239,9 +2296,10 @@
           }
         }
       }
-      renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved');
+      renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved', inCreation);
       if (s.personalityErrors.dna && s.personalityErrors.dna !== s.message && !progress.stale) node('p', t(s.personalityErrors.dna), section);
       const inputs = node('section', '', section); inputs.className = 'profile-personality-inputs';
+      if (inCreation) inputs.classList.add('creation-card');
       node('h4', t('What shapes your Brand DNA'), inputs);
       node('p', t('Brand DNA describes the patterns in how your brand thinks, speaks and shows up. It draws on your saved profile and any approved Founder Story.'), inputs);
       const contributors = model.fields.filter(field => field.saved && ['brandCore', 'valueProposition', 'mission', 'vision', 'values', 'personas', 'toneOfVoice', 'messagingPillars', 'brandAssets'].includes(field.key));
@@ -2258,14 +2316,17 @@
       if (!s.readOnly) {
         const actions = node('div', '', inputs); actions.className = 'profile-review-actions';
         const generate = button(s.dnaDraft || progress.approved ? 'Discover Brand DNA again' : 'Discover my Brand DNA ✨', actions, () => { void session.requestDna(); }, 'Generate Brand DNA');
-        generate.className = 'fk-btn '+(s.dnaDraft ? 'fk-btn-secondary' : 'fk-btn-primary');
+        generate.className = inCreation && (s.dnaDraft || progress.approved || s.dnaPreflight) ? 'creation-secondary'
+          : 'fk-btn '+(s.dnaDraft ? 'fk-btn-secondary' : 'fk-btn-primary');
         if (s.dnaPreflight && s.dnaPreflight.status !== 'usable') {
           node('p', t('Your Founder Story helps explain your Brand DNA. Review it first or continue with the available information.'), inputs);
-          button('Continue anyway', inputs, () => { void session.generateDna(); });
+          const proceed = button('Continue anyway', inputs, () => { void session.generateDna(); });
+          if (inCreation) proceed.className = 'fk-btn fk-btn-primary';
         }
       }
+      if (inCreation) button('Open Brand DNA in Profile', inputs, () => goToProfile(1), 'creation-dna-specialist').className = 'creation-secondary';
     }
-    function renderJourneyAvatarImage(parent, avatar, { draft = false, compact = false } = {}) {
+    function renderJourneyAvatarImage(parent, avatar, { draft = false, compact = false, alt = t('Brand Avatar') } = {}) {
       const preview = node('div', '', parent); preview.className = 'profile-avatar-picture';
       const feedback = node('p', '', preview); feedback.setAttribute('role', 'status');
       const retry = button('Retry Brand Avatar', preview, () => load(doc.activeElement === retry), 'retry-journey-avatar-'+(draft ? 'draft' : 'saved'));
@@ -2273,7 +2334,7 @@
       let image;
       function load(restoreFocus = false) {
         image?.remove();
-        image = node('img'); image.className = 'profile-brand-avatar'; image.alt = t('Brand Avatar');
+        image = node('img'); image.className = 'profile-brand-avatar'; image.alt = alt;
         preview.prepend(image);
         feedback.textContent = '';
         retry.hidden = true;
@@ -2302,10 +2363,12 @@
     function renderAvatarFeedback(parent) {
       const feedback = node('p', '', parent);
       feedback.className = 'profile-avatar-feedback';
-      feedback.setAttribute('role', 'status');
+      if (s.creationPhase === null) feedback.setAttribute('role', 'status');
       const message = s.pending === 'Generating Brand Avatar…' ? s.pending : s.personalityErrors.avatar;
       if (!message) return;
       feedback.textContent = t(message);
+      if (s.pending !== 'Generating Brand Avatar…') feedback.dataset.avatarError = 'true';
+      else if (s.creationPhase === 3) feedback.classList.add('creation-progress');
       if (s.avatarErrorReference) feedback.append(' ', t('Reference'), ' ', s.avatarErrorReference);
     }
     function renderJourneyAvatar(section, model) {
@@ -2354,6 +2417,65 @@
       const future = node('details', '', section); future.className = 'profile-avatar-future';
       node('summary', t('What’s next for your Brand Avatar?'), future);
       node('p', t('Your approved avatar appears on Home. Future releases aim to let it answer brand questions, brainstorm with your team and give brand-aligned feedback in Campaign Canvas.'), future);
+    }
+    function renderCreationAvatar(section, model) {
+      const { dna, avatar } = model;
+      const draft = s.readOnly ? null : s.avatarDraft;
+      const loading = s.pending === 'Generating Brand Avatar…';
+      const canGenerate = avatarCanGenerate(dna);
+      const stage = node('div', '', section); stage.className = 'creation-avatar-stage';
+      const portrait = node('div', '', stage); portrait.className = 'creation-portrait';
+      const current = draft || avatar;
+      if (current) {
+        portrait.dataset.avatarResult = draft ? 'draft' : 'approved';
+        renderJourneyAvatarImage(portrait, current, { draft: !!draft, alt: `${t('Brand Avatar')} · ${s.brand.name}` });
+        node('p', t(draft ? 'Draft to review' : 'Saved Brand Avatar'), portrait).className = 'creation-portrait-label';
+      } else {
+        const empty = node('div', '', portrait); empty.className = 'creation-portrait-placeholder';
+        sectionIcon(6, empty);
+        node('p', t(loading ? 'Creating your portrait' : 'Your brand’s portrait'), empty);
+      }
+      const actions = node('section', '', stage); actions.className = 'creation-card creation-avatar-actions';
+      if (!canGenerate) {
+        node('h4', t('Requires approved Brand DNA'), actions);
+        node('p', t(dna?.userApproved === true ? 'Add a primary archetype to your saved Brand DNA before creating an avatar.'
+          : 'Discover and approve your brand’s personality to create its avatar.'), actions);
+        button('Open Brand DNA chapter', actions, () => goToCreation(2), 'avatar-open-dna').className = 'fk-btn fk-btn-primary';
+      } else {
+        node('h4', t(draft ? 'Review generated Brand Avatar' : avatar ? 'Your Brand Avatar' : 'Create your Brand Avatar'), actions);
+        const context = node('div', '', actions); context.className = 'creation-avatar-context';
+        node('strong', t('Your approved Brand DNA'), context);
+        const archetypes = [dna.primaryArchetype, dna.secondaryArchetype].filter(name => typeof name === 'string' && name.trim());
+        node('p', archetypes.map(t).join(' · '), context);
+        if (draft && model.chapters.brand_avatar.stale) node('p', t('This draft uses an earlier Brand Profile. Generate a fresh draft before approving.'), actions);
+        if (dna.avatar?.userApproved === true && !avatar) node('p', t('Brand Avatar unavailable. Retry safely.'), actions);
+        if (!s.readOnly) {
+          const direction = textField('Avatar direction (optional)', s.avatarDirection, actions, value => { s.avatarDirection = value; }, true, 'Avatar direction');
+          direction.maxLength = 600;
+          direction.rows = 2;
+        }
+        renderAvatarFeedback(actions);
+        if (!s.readOnly) {
+          const controls = node('div', '', actions); controls.className = 'creation-actions';
+          if (draft) {
+            const approve = button('Approve Avatar', controls, () => { void session.acceptAvatar(); }, 'Save Avatar');
+            approve.className = 'fk-btn fk-btn-primary'; approve.disabled ||= model.chapters.brand_avatar.stale;
+          }
+          button(current ? 'Regenerate Avatar' : 'Generate Avatar', controls, () => { void session.generateAvatar(); })
+            .className = current ? 'creation-secondary' : 'fk-btn fk-btn-primary';
+        }
+      }
+      if (draft && avatar) {
+        const comparison = node('section', '', actions); comparison.className = 'creation-current-avatar';
+        renderJourneyAvatarImage(comparison, avatar, { compact: true });
+        node('h5', t('Current approved portrait'), comparison);
+      }
+      if (current?.prompt) {
+        const details = node('details', '', actions); details.dataset.disclosure = 'creation-avatar-prompt';
+        node('summary', t('Avatar direction'), details);
+        readable(current.prompt, details);
+      }
+      button('Open Brand Avatar in Profile', actions, () => goToProfile(6), 'creation-avatar-specialist').className = 'creation-secondary';
     }
     function renderJourneyReview(section, initial) {
       const overview = node('section', '', section);
@@ -2423,6 +2545,8 @@
     }
     function goToCreation(phase) {
       s.creationPhase = phase;
+      s.creationResume = phase;
+      creationField = null;
       s.questions = null;
       s.message = s.revisionConflict ? REVISION_CONFLICT : '';
       render();
@@ -2445,6 +2569,7 @@
         input.autocomplete = 'url';
         input.placeholder = 'example.com';
       }
+      node('p', t(s.creationManual ? 'We’ll prepare a draft for you to review.' : 'We use public pages to prepare a draft for you to review.'), form).className = 'creation-meta';
       const actions = node('div', '', form);
       actions.className = 'creation-actions';
       const replacesDraft = s.enrichment?.revision === s.brand.revision
@@ -2457,7 +2582,7 @@
         s.creationManual = !s.creationManual;
         render();
         container.querySelector('.creation-form input, .creation-form textarea')?.focus();
-      }, 'creation-manual');
+      }, 'creation-manual').className = 'creation-secondary';
       form.addEventListener('submit', event => {
         event.preventDefault();
         let payload;
@@ -2474,198 +2599,247 @@
     }
     function creationIdentity(parent, record) {
       const current = savedWebsite(s.brand);
-      const grid = node('div', '', parent);
-      grid.className = 'creation-identity-grid';
-      const facts = node('section', '', grid);
-      facts.className = 'creation-card';
-      node('h4', t('Company identity'), facts);
-      node('p', t('Saved name')+' · '+s.brand.name, facts);
-      if (record.identity?.name && record.review?.name !== 'accepted') {
-        node('p', t('Name found in website metadata')+' · '+record.identity.name, facts);
+      const websiteReview = record.domain && current !== record.domain;
+      const reviewable = !s.readOnly && !record.stale && record.revision === s.brand.revision;
+      const nameFound = record.review?.name !== 'accepted' && record.identity?.name;
+      const proposed = s.enrichment?.revision === s.brand.revision && s.enrichment?.fields.brandCore;
+      const saved = s.brand.brand_core.brandCore;
+      const description = meaningful(saved) ? saved : enrichment.isSuggestion(proposed) ? proposed.value : record.identity?.description;
+      const overview = node('div', '', parent);
+      overview.className = 'creation-card creation-identity';
+      const identity = node('div', '', overview); identity.className = 'creation-brand-summary';
+      if (!s.brand.logo_url && nameFound && nameFound !== s.brand.name) {
+        const mark = node('div', '', identity); mark.className = 'creation-logo';
+        root.FunklixBrandLogo.render(mark, { name: nameFound }, { label: t('Brand logo') });
       }
-      if (!s.readOnly && !record.stale && record.revision === s.brand.revision) {
-        const name = textField('Review brand name', s.creationName || s.brand.name, facts, value => {
-          s.creationName = value;
-          approve.disabled = !value.trim() || value.trim() === s.brand.name || !!s.pending;
-        }, false, 'creation-name');
-        name.maxLength = 160;
-        const approve = button('Confirm name', facts, () => { void session.approveIdentity('name'); }, 'creation-confirm-name');
-        approve.disabled ||= name.value.trim() === s.brand.name;
+      const details = node('div', '', identity);
+      node('h4', nameFound || s.brand.name, details);
+      if (record.domain || current) node('p', `${t(websiteReview ? 'Website submitted for research' : 'Saved website')} · ${record.domain || current}`, details);
+      if (websiteReview && current) node('p', t('Saved website')+' · '+current, details);
+      if (description) readable(description, overview);
+      if (record.identity?.offering) node('p', `${t('Main offering')} · ${record.identity.offering}`, overview).className = 'creation-meta';
+      if (record.research?.counts?.fetched || s.research?.counts?.fetched) {
+        node('p', t('We accessed public pages. Domain ownership is unverified.'), overview).className = 'creation-meta';
       }
-      if (record.domain) {
-        node('p', t(current && current === record.domain ? 'Saved website' : 'Website submitted for research')+' · '+record.domain, facts);
-        if (current && current !== record.domain) node('p', t('Saved website')+' · '+current, facts);
-        if (record.research?.counts?.fetched || s.research?.counts?.fetched) node('p', t('We accessed public pages. Domain ownership is unverified.'), facts);
-        if (!s.readOnly && !record.stale && record.revision === s.brand.revision && current !== record.domain) {
-          button('Confirm website', facts, () => { void session.approveIdentity('website'); }, 'creation-confirm-site');
+      if (reviewable || enrichment.url(record.identity?.url)) {
+        const review = node('details', '', overview);
+        review.dataset.disclosure = 'creation-identity-review';
+        if (reviewable && (nameFound && nameFound !== s.brand.name || websiteReview)) review.dataset.primary = 'true';
+        node('summary', t(reviewable ? 'Review brand identity' : 'View sources'), review).dataset.profileKey = 'creation-review-identity';
+        if (reviewable) {
+          node('p', t('Saved name')+' · '+s.brand.name, review);
+          const name = textField('Review brand name', s.creationName || s.brand.name, review, value => {
+            s.creationName = value;
+            approve.disabled = !value.trim() || value.trim() === s.brand.name || !!s.pending;
+          }, false, 'creation-name');
+          name.maxLength = 160;
+          const actions = node('div', '', review); actions.className = 'creation-actions';
+          const approve = button('Confirm name', actions, () => { void session.approveIdentity('name'); }, 'creation-confirm-name');
+          approve.disabled ||= name.value.trim() === s.brand.name;
+          if (websiteReview) button('Confirm website', actions, () => { void session.approveIdentity('website'); }, 'creation-confirm-site');
+        }
+        const source = enrichment.url(record.identity?.url);
+        if (source) {
+          const link = node('a', t('Open website source'), review);
+          link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer';
         }
       }
-      const proposedDescription = s.enrichment?.revision === s.brand.revision && s.enrichment?.fields.brandCore;
-      if (enrichment.isSuggestion(proposedDescription)) {
-        node('h4', t('Brand description'), facts);
-        readable(proposedDescription.value, facts);
-        node('p', outcomeLabel(proposedDescription), facts);
-      } else if (record.identity?.description) {
-        node('h4', t('Website description'), facts);
-        node('p', record.identity.description, facts);
-      }
-      if (record.identity?.offering) {
-        node('h4', t('Main offering'), facts);
-        node('p', record.identity.offering, facts);
-      }
-      const source = enrichment.url(record.identity?.url);
-      if (source) {
-        const link = node('a', t('Open website source'), facts);
-        link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      }
-      const assets = node('section', '', grid);
-      assets.className = 'creation-card';
-      node('h4', t('Brand logo'), assets);
-      if (s.candidate?.discoveryDomain) node('p', t('We found this logo on your website.'), assets);
-      else if (record.candidate && !record.review?.logo && !record.stale && !s.brand.logo_url && !s.readOnly) {
-        button('Show logo candidate', assets, () => { void session.changeDiscovery('preview_logo'); }, 'creation-preview-logo');
-      }
-      if (s.brand.logo_url) node('p', t('Your saved logo is shown above.'), assets);
-      else if (!s.candidate && (!record.candidate || record.review?.logo === 'initials' || record.stale)) {
-        node('p', t('No logo yet. Initials are shown.'), assets);
-      }
+      const canReviewLogo = reviewable && record.candidate && !record.review?.logo && !s.brand.logo_url;
       if (!s.readOnly) {
-        const upload = node('details', '', assets);
-        upload.dataset.disclosure = 'creation-logo-upload';
-        node('summary', t(s.brand.logo_url ? 'Change logo' : 'Upload a different logo'), upload);
-        logo(upload, { showCandidate: false });
-        if (s.candidate?.discoveryDomain && record.revision === s.brand.revision && !record.stale) {
-          const img = node('img', '', assets);
-          img.className = 'profile-logo-candidate';
+        const assets = node('details', '', overview); assets.dataset.disclosure = 'creation-identity-logo';
+        node('summary', t(canReviewLogo ? 'Review brand logo' : 'Brand logo'), assets).dataset.profileKey = 'creation-review-logo';
+        if (s.candidate?.discoveryDomain) node('p', t('We found this logo on your website.'), assets);
+        else if (canReviewLogo) button('Show logo candidate', assets, () => { void session.changeDiscovery('preview_logo'); }, 'creation-preview-logo');
+        else node('p', t(s.brand.logo_url ? 'Your saved logo is shown above.' : 'No logo yet. Initials are shown.'), assets);
+        if (s.candidate?.discoveryDomain && reviewable) {
+          const img = node('img', '', assets); img.className = 'profile-logo-candidate';
           img.alt = t('Suggested logo'); img.src = `data:${s.candidate.mime_type};base64,${s.candidate.image_base64}`;
           const accept = button('Use this logo', assets, () => { void session.useLogo(); }, 'creation-use-logo');
           accept.className = 'fk-btn fk-btn-primary';
           accept.disabled ||= s.brand.logo_source === 'uploaded';
         }
-        if (record.domain && !s.brand.logo_url && !record.review?.logo && record.revision === s.brand.revision && !record.stale) {
+        if (reviewable && record.domain && !s.brand.logo_url && !record.review?.logo) {
           button('Continue with initials', assets, () => { void session.changeDiscovery('initials'); }, 'creation-initials');
         }
+        const upload = node('details', '', assets); upload.dataset.disclosure = 'creation-logo-upload';
+        node('summary', t(s.brand.logo_url ? 'Change logo' : 'Upload a different logo'), upload);
+        logo(upload, { showCandidate: false });
       }
+      return overview;
+    }
+    function creationExcerpt(value) {
+      if (typeof value === 'string') return value.trim();
+      if (Array.isArray(value)) return value.slice(0, 4).map(creationExcerpt).filter(Boolean).join(' · ');
+      if (object(value)) {
+        const details = [value.name, value.note, value.description].map(creationExcerpt).filter(Boolean);
+        return details.length ? details.join(' — ') : creationExcerpt(Object.values(value));
+      }
+      return '';
+    }
+    function creationInsight(parent, entry, label, updateBatch) {
+      const { key, chapter, saved, value, unsaved, attention, draft, confirmed } = entry;
+      const proposal = s.enrichment?.revision === s.brand.revision && s.enrichment.fields[key];
+      const suggested = enrichment.isSuggestion(proposal);
+      const active = creationField === key;
+      const row = node('article', '', parent); row.className = 'creation-insight'; row.dataset.builderField = key;
+      const summary = node('div', '', row); summary.className = 'creation-insight-summary';
+      const copy = node('div', '', summary);
+      const heading = node('h5', t(label), copy); heading.id = 'profile-builder-field-'+key;
+      row.setAttribute('aria-labelledby', heading.id);
+      const excerpt = creationExcerpt(saved ? value : suggested ? proposal.value : null);
+      node('p', excerpt || t(FIELD_HELP[key]), copy).className = 'creation-insight-excerpt';
+      const status = node('p', '', copy); status.className = 'creation-badge';
+      const savedState = confirmed ? 'confirmed' : saved ? 'optionalSaved' : 'empty';
+      const reviewStatus = attention ? 'attention' : draft ? 'draft' : null;
+      if (unsaved) status.textContent = t('Unsaved changes');
+      else if (!saved && !reviewStatus && s.laterFields[key]) status.textContent = t('Deferred for later');
+      else if (!saved && suggested && !attention) {
+        status.textContent = outcomeLabel(proposal); status.dataset.journeyState = 'draft';
+      } else showJourneyState(status, saved ? savedState : reviewStatus || savedState, false);
+      if (saved && reviewStatus) showJourneyState(node('p', '', copy), reviewStatus, false);
+      if (s.readOnly && !saved) return;
+      const close = () => {
+        creationField = null; s.questions = null;
+        render();
+        container.querySelector(`[data-profile-key="builder-edit-${key}"]`)?.focus();
+      };
+      const action = s.readOnly ? 'View saved value' : unsaved ? 'Edit' : reviewStatus ? 'Review' : saved ? 'Edit' : 'Add';
+      const toggle = button(active ? 'Close editor' : action, summary, () => {
+        if (active) { close(); return; }
+        creationField = key; s.questions = null;
+        render();
+        container.querySelector(`#creation-editor-${key} > h6`)?.focus();
+      }, 'builder-edit-'+key);
+      toggle.className = 'creation-secondary';
+      toggle.setAttribute('aria-expanded', String(active));
+      toggle.setAttribute('aria-label', `${t(active ? 'Close editor' : action)} · ${t(label)}`);
+      if (!active) return;
+      const editor = node('section', '', row); editor.className = 'creation-editor'; editor.id = 'creation-editor-'+key;
+      const title = node('h6', t(s.readOnly ? 'Saved value' : 'Review and edit'), editor);
+      title.tabIndex = -1; title.dataset.profileKey = 'creation-editor-title-'+key;
+      toggle.setAttribute('aria-controls', editor.id);
+      editor.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !s.pending) { event.preventDefault(); event.stopPropagation(); close(); }
+      });
+      const refreshEligibility = () => {
+        refreshFieldEligibility(key, editor, session.enrichmentPlan(chapter));
+        updateBatch();
+      };
+      renderBuilderField(entry, editor, session.enrichmentPlan(chapter), refreshEligibility, true);
+      refreshEligibility();
     }
     function creationKnowledge(parent, model) {
+      const byKey = new Map(model.fields.map(entry => [entry.key, entry]));
       const active = s.enrichment?.revision === s.brand.revision;
       const fields = s.enrichment?.fields || {};
       const reviewCount = active ? Object.values(fields).filter(enrichment.isReviewItem).length : 0;
-      const brief = node('div', '', parent);
-      brief.className = 'creation-summary';
-      for (const [key, label] of [['brandCore', 'Brand description'], ['valueProposition', 'Customer value'], ['personas', 'Audience']]) {
-        const saved = enrichmentCurrent(key).value;
-        const field = active && enrichment.isSuggestion(fields[key]) ? fields[key] : null;
-        const value = meaningful(saved) ? saved : field?.value;
-        if (!meaningful(value)) continue;
-        const card = node('section', '', brief); card.className = 'creation-card';
-        node('h4', t(label), card);
-        node('p', meaningful(saved) ? t('Saved') : outcomeLabel(field), card).className = 'profile-suggestion-kind';
-        readable(value, card);
-      }
-      const offers = s.brand.brand_core.offers || s.discovery?.identity?.offering;
-      if (meaningful(offers)) {
-        const card = node('section', '', brief); card.className = 'creation-card';
-        node('h4', t('Main offering'), card);
-        readable(offers, card);
-      }
-      const founder = options.founderContext?.(s.brand.brand_core, options.dnaPreflight?.(s.brand.brand_core));
-      if (founder) {
-        const card = node('section', '', brief); card.className = 'creation-card';
-        node('h4', t('Founder Story'), card);
-        node('p', t('Your approved Founder Story can inform your Brand DNA.'), card);
-        const facts = node('details', '', card);
-        facts.dataset.disclosure = 'creation-founder-facts';
-        node('summary', t('View saved value'), facts);
-        for (const { key, label } of options.founderFields || []) {
-          if (!founder.structuredFacts[key]) continue;
-          node('strong', t(label), facts);
-          node('p', founder.structuredFacts[key], facts);
+      const layout = node('div', '', parent); layout.className = 'creation-knowledge';
+      const brief = node('section', '', layout); brief.className = 'creation-card creation-summary';
+      node('h4', t('Brand overview'), brief);
+      const topics = node('section', '', layout); topics.className = 'creation-card creation-topics';
+      node('h4', t('Explore by topic'), topics);
+      const actions = node('div', '', parent); actions.className = 'creation-actions creation-phase-actions';
+      const review = !s.readOnly && reviewCount
+        ? button('Review and accept suggestions', actions, () => { void session.acceptAllEnrichment(); }, 'creation-review-batch') : null;
+      const next = button('Continue to Brand DNA', actions, () => goToCreation(2), 'creation-next');
+      function updateBatch() {
+        const eligible = review ? session.enrichmentPlan().accepted.length : 0;
+        if (review) {
+          review.textContent = `${t('Review and accept suggestions')} (${eligible})`;
+          review.disabled = !!s.pending || !!s.returning || !eligible;
+          review.className = eligible ? 'fk-btn fk-btn-primary' : 'creation-secondary';
         }
+        next.className = eligible ? 'creation-secondary' : 'fk-btn fk-btn-primary';
       }
-      if (!brief.childElementCount) node('p', t('Add a short description or explore any topic below. You can return to the rest later.'), parent);
-      if (!s.readOnly && reviewCount) {
-        const plan = session.enrichmentPlan();
-        const review = button('Review and accept suggestions', parent, () => { void session.acceptAllEnrichment(); }, 'creation-review-batch');
-        review.className = 'fk-btn fk-btn-primary';
-        review.disabled ||= !plan.accepted.length;
+      for (const [key, label] of CREATION_INSIGHTS) creationInsight(brief, byKey.get(key), label, updateBatch);
+      const company = node('details', '', topics);
+      company.className = 'creation-field-group'; company.dataset.disclosure = 'creation-group:identity';
+      node('summary', t('Company identity'), company);
+      creationIdentity(company, s.discovery || { revision: s.brand.revision });
+      for (const [id, label, keys] of CREATION_TOPICS) {
+        const group = node('details', '', topics);
+        group.className = 'creation-field-group'; group.dataset.disclosure = 'creation-group:'+id;
+        node('summary', t(label), group);
+        for (const key of keys) creationInsight(group, byKey.get(key), FIELDS[key]?.[1] || { mission: 'Mission', vision: 'Vision', values: 'Values' }[key], updateBatch);
       }
-      if (!s.readOnly && !s.discovery?.domain) {
-        const identity = node('details', '', parent);
-        identity.dataset.disclosure = 'creation-manual-identity';
-        node('summary', t('Company identity'), identity);
-        creationIdentity(identity, s.discovery || { revision: s.brand.revision });
-      }
-      for (const key of ONBOARDING_GROUPS) {
-        const group = node('details', '', parent);
-        group.className = 'creation-field-group';
-        group.dataset.disclosure = 'creation-group:'+key;
-        group.open = key === 'brand_foundation';
-        node('summary', t(BUILDER.find(([id]) => id === key)[1]), group);
-        renderBuilderFields(key, group, model);
-      }
-      if (!s.readOnly && !s.discovery?.domain && !s.enrichment && !s.creationManual) {
-        button('Start with a website', parent, () => goToCreation(0), 'creation-start-website');
-      }
+      const audience = node('details', '', topics); audience.className = 'creation-field-group'; audience.dataset.disclosure = 'creation-group:audience_offers';
+      node('summary', t('Audience & Offers'), audience);
+      const offers = s.brand.brand_core.offers || s.discovery?.identity?.offering;
+      if (meaningful(offers)) readable(offers, audience);
+      button('Offers & Proof', audience, () => goToProfile(4), 'creation-open-offers').className = 'creation-secondary';
+      updateBatch();
     }
     function renderCreation(expanded, focused, focusedTitle) {
       const phase = s.creationPhase, model = journeyState(), record = s.discovery;
       const stale = record && (record.stale || record.revision !== s.brand.revision);
-      const draftReady = s.enrichment?.revision === s.brand.revision && Object.values(s.enrichment.fields).some(enrichment.isReviewItem);
+      const draftReady = !s.readOnly && s.enrichment?.revision === s.brand.revision && Object.values(s.enrichment.fields).some(enrichment.isReviewItem);
       const labels = [
         s.discovering ? 'In progress' : stale ? 'Refresh available' : record?.issue ? 'Needs attention'
           : record?.research?.counts?.fetched ? 'Discoveries ready' : savedWebsite(s.brand) ? 'Saved website' : 'Ready to explore',
-        draftReady ? 'Needs your review' : model.saved ? 'Saved' : 'Ready to explore',
-        model.chapters.brand_dna.approved ? 'Approved' : s.dnaDraft ? 'Draft to review' : 'Ready to discover',
-        model.chapters.brand_avatar.approved ? 'Approved' : s.avatarDraft ? 'Draft to review' : avatarCanGenerate(model.dna) ? 'Ready to create' : 'Requires approved Brand DNA',
-        'Available to continue'
+        draftReady ? 'Needs your review' : model.saved || model.optionalSaved ? 'Saved' : 'Ready to explore',
+        JOURNEY_STATES[s.readOnly ? model.chapters.brand_dna.approved ? 'approved' : 'dnaReady' : model.chapters.brand_dna.status][1],
+        JOURNEY_STATES[s.readOnly ? model.avatar ? 'approved' : avatarCanGenerate(model.dna) ? 'avatarReady' : 'avatarBlocked'
+          : model.chapters.brand_avatar.status][1],
+        model.avatar ? 'Ready to create' : 'Available to continue'
       ];
       const layout = node('div', '', container); layout.className = 'brand-creation';
-      const header = node('header', '', layout); header.className = 'creation-header';
+      const rail = node('aside', '', layout); rail.className = 'creation-rail';
+      const header = node('header', '', rail); header.className = 'creation-header';
       const mark = node('div', '', header); mark.className = 'creation-logo';
       root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand logo') });
-      node('strong', s.brand.name, header);
-      button('Detailed Brand Journey', header, () => goToBuilder('discover'), 'creation-detailed-journey');
-      button('Full Brand Profile', header, () => goToProfile(0), 'creation-full-profile');
-      const nav = node('nav', '', layout); nav.className = 'creation-nav'; nav.setAttribute('aria-label', t('Brand Creation Journey'));
+      const identity = node('div', '', header);
+      node('strong', s.brand.name, identity);
+      if (savedWebsite(s.brand)) node('small', savedWebsite(s.brand), identity);
+      const nav = node('nav', '', rail); nav.className = 'creation-nav'; nav.setAttribute('aria-label', t('Brand Creation Journey'));
       const steps = node('ol', '', nav);
-      CREATION_PHASES.forEach(([label, icon], index) => {
+      CREATION_PHASES.forEach((label, index) => {
         const item = node('li', '', steps);
-        const control = button(label, item, () => goToCreation(index), 'creation-phase-'+index);
+        const control = button('', item, () => goToCreation(index), 'creation-phase-'+index);
         control.className = 'creation-step';
-        const symbol = node('span', icon); symbol.className = 'creation-step-icon'; symbol.setAttribute('aria-hidden', 'true'); control.prepend(symbol);
-        node('small', t(labels[index]), control);
+        node('span', String(index + 1), control).className = 'creation-step-icon';
+        control.firstElementChild.setAttribute('aria-hidden', 'true');
+        node('span', t(label), control).className = 'creation-step-label';
+        control.setAttribute('aria-label', `${t(label)} · ${t(labels[index])}`);
         if (phase === index) control.setAttribute('aria-current', 'step');
       });
+      button('Full Brand Profile', rail, () => goToProfile(0), 'creation-full-profile').className = 'creation-profile-link';
       const section = node('section', '', layout);
       section.className = 'creation-panel profile-section';
+      section.dataset.creationPhase = phase;
       section.setAttribute('aria-labelledby', 'brand-creation-title');
       section.setAttribute('aria-busy', String(!!s.pending));
-      const headings = [
-        record?.domain && !s.creationRescan ? 'Meet your brand' : "Let’s bring your brand to life ✨",
-        'Here’s what we’ve learned about your brand ✨',
-        'Now let’s discover your brand’s personality 🧬',
-        model.chapters.brand_dna.approved ? 'Your brand has a personality. Let’s bring it to life ✨' : 'Bring it to life',
-        'Your brand is ready to create ✨'
-      ];
-      const title = node('h3', t(headings[phase]), section);
+      const intro = node('header', '', section); intro.className = 'creation-intro';
+      const position = t('Phase {current} of {total}').replace('{current}', phase + 1).replace('{total}', CREATION_PHASES.length);
+      node('p', `${t('Brand Creation')} · ${position}`, intro).className = 'creation-position';
+      const title = node('h3', t(CREATION_PHASES[phase]), intro);
       title.id = 'brand-creation-title'; title.dataset.sectionTitle = ''; title.tabIndex = -1;
+      const subtitles = [
+        record?.domain && !s.creationRescan ? 'Review what we found before shaping the rest of your brand.' : s.creationManual
+          ? 'Describe what your company does, who it serves and what makes it special.'
+          : 'Start with your website. We’ll explore your business and prepare your first brand insights.',
+        'Review the details that will shape your brand’s personality.',
+        'Give your team a shared sense of how your brand thinks, speaks and shows up.',
+        'Give the personality you approved a face your team can recognize.',
+        'Use what you’ve saved as the foundation for your next campaign.'
+      ];
+      node('p', t(subtitles[phase]), intro);
       if (s.readOnly) node('p', t('Your access is read-only'), section);
       if (phase === 0) {
-        if (record?.domain) {
+        if (record?.domain && !s.creationRescan || s.readOnly) {
           if (stale) node('p', t('These discoveries use an earlier Brand Profile. Refresh research to review new suggestions.'), section);
-          creationIdentity(section, stale ? { ...record, stale: true } : record);
-        }
-        if (!s.readOnly && (!record?.domain || s.creationRescan)) {
-          node('p', t(s.creationManual ? 'Describe what your company does, who it serves and what makes it special.' :
-            'Start with your website. We’ll explore your business and prepare your first brand insights.'), section);
-          creationResearch(section);
+          const overview = creationIdentity(section, { ...record, stale: !!stale });
+          researchCoverage(overview);
+          const actions = node('div', '', section); actions.className = 'creation-actions creation-phase-actions';
+          const next = button('Continue to brand overview', actions, () => goToCreation(1), 'creation-next');
+          next.className = overview.querySelector('[data-primary]') ? 'creation-secondary' : 'fk-btn fk-btn-primary';
+          if (!s.readOnly) button('Research again', actions, () => {
+            s.creationRescan = true; s.creationManual = false; render();
+            container.querySelector('.creation-form input')?.focus();
+          }, 'creation-rescan').className = 'creation-secondary';
         } else if (!s.readOnly) {
-          button('Research again', section, () => {
-            s.creationRescan = true;
-            render();
-            container.querySelector('.creation-form input, .creation-form textarea')?.focus();
-          }, 'creation-rescan');
+          const card = node('div', '', section); card.className = 'creation-card creation-entry';
+          node('h4', t(s.creationManual ? 'Start with a description' : 'Find your brand'), card);
+          creationResearch(card);
         }
         if (s.discoveryError || record?.issue) {
           node('p', t(s.discoveryError || 'Website research was unsuccessful. Edit the website or use a brand description.'), section).setAttribute('role', 'alert');
@@ -2673,7 +2847,7 @@
             button('Use a short description', section, () => {
               s.creationRescan = true; s.creationManual = true; render();
               container.querySelector('.creation-form textarea')?.focus();
-            }, 'creation-manual-recovery');
+            }, 'creation-manual-recovery').className = 'creation-secondary';
           }
         }
         if (s.discovering && s.pending) {
@@ -2682,40 +2856,52 @@
           progress.className = 'creation-progress';
           button('Cancel discovery', section, () => session.cancelDiscovery(), 'creation-cancel-research').disabled = false;
         }
-        researchCoverage(section);
         if (!s.readOnly && !record?.domain && !s.creationRescan && !s.pending && s.creationManual && !meaningful(s.brand.brand_core.brandCore)) {
-          button('Continue without research', section, () => goToCreation(1), 'creation-skip-site');
+          button('Continue without research', section, () => goToCreation(1), 'creation-skip-site').className = 'creation-secondary';
         }
       } else if (phase === 1) creationKnowledge(section, model);
       else if (phase === 2) renderJourneyDna(section, model);
-      else if (phase === 3) renderJourneyAvatar(section, model);
+      else if (phase === 3) renderCreationAvatar(section, model);
       else {
-        node('h4', s.brand.name, section);
-        if (meaningful(s.brand.brand_core.brandCore)) readable(s.brand.brand_core.brandCore, section);
-        if (model.chapters.brand_dna.approved) renderDnaResult(section, model.dna, 'approved', { compact: true });
-        if (model.avatar) renderJourneyAvatarImage(section, model.avatar, { compact: true });
-        node('p', t('Open your Workspace to start a campaign and work in Campaign Canvas.'), section);
-        const open = button('Open Workspace', section, () => { void options.onCreationContinue(); }, 'creation-open-workspace');
-        open.className = 'fk-btn fk-btn-primary';
+        const handoff = node('section', '', section); handoff.className = 'creation-card creation-handoff';
+        const summary = node('div', '', handoff);
+        node('h4', s.brand.name, summary);
+        const milestones = node('ul', '', summary);
+        if (model.saved || model.optionalSaved) node('li', t('Brand insights saved'), milestones);
+        if (model.chapters.brand_dna.approved) node('li', t('Brand DNA approved'), milestones);
+        if (model.avatar) node('li', t('Brand Avatar approved'), milestones);
+        if (!milestones.childElementCount) node('li', t('You can return to finish setting up your brand at any time.'), milestones);
+        if (model.avatar) renderJourneyAvatarImage(handoff, model.avatar, { compact: true });
+        const actions = node('div', '', section); actions.className = 'creation-actions creation-phase-actions';
+        button('Open Brand Profile', actions, () => goToProfile(0), 'creation-handoff-profile').className = options.hasProject?.() ? 'creation-secondary' : 'fk-btn fk-btn-primary';
+        button('Open Workspace', actions, () => { void options.onCreationContinue(); }, 'creation-open-workspace').className = options.hasProject?.() ? 'fk-btn fk-btn-primary' : 'creation-secondary';
       }
       if (phase < 2 && record && !record.id && !s.discovering) {
-        node('p', t('These discoveries are available while this session is open.'), section);
+        node('p', t('These discoveries are available while this session is open.'), section).className = 'creation-meta';
       }
-      const inlineAvatar = s.creationPhase === 3 && (s.pending === 'Generating Brand Avatar…' || s.message && s.message === s.personalityErrors.avatar);
-      if (!s.discovering && !inlineAvatar && (s.message || s.pending)) node('p', t(s.pending || s.message), section).className = 'profile-feedback';
-      const footer = node('div', '', layout); footer.className = 'creation-actions';
-      if (phase > 0) button('Back', footer, () => goToCreation(phase - 1), 'creation-back');
-      if (phase < 4) button('Continue', footer, () => goToCreation(phase + 1), 'creation-next');
+      const inlineAvatar = phase === 3 && (s.pending === 'Generating Brand Avatar…' || s.message && s.message === s.personalityErrors.avatar);
+      const inlineField = phase === 1 && creationField && (s.pending && s.enrichmentField === creationField ||
+        s.message && s.enrichmentFeedback[creationField] === s.message);
+      if (!s.discovering && !inlineAvatar && !inlineField && (s.pending || s.message && s.message !== 'Review enrichment suggestions')) {
+        node('p', t(s.pending || s.message), section).className = 'profile-feedback';
+      }
+      const footer = node('div', '', section); footer.className = 'creation-actions creation-footer';
+      if (phase > 0) button('Back', footer, () => goToCreation(phase - 1), 'creation-back').className = 'creation-secondary';
+      if (phase === 2 || phase === 3) {
+        const nextLabel = phase === 2 ? 'Continue to Brand Avatar' : 'Continue to your workspace';
+        const approved = phase === 2 ? avatarCanGenerate(model.dna) && !s.dnaDraft : model.avatar && !s.avatarDraft;
+        button(nextLabel, footer, () => goToCreation(phase + 1), 'creation-next').className = approved ? 'fk-btn fk-btn-primary' : 'creation-secondary';
+      }
       if (!s.readOnly && (s.syncRequired || s.revisionConflict)) button('Reload latest Brand', footer, () => { void session.reload(); });
       for (const disclosure of container.querySelectorAll('details[data-disclosure]')) {
         if (expanded.has(disclosure.dataset.disclosure) && disclosure.dataset.keepOpen === undefined) disclosure.open = expanded.get(disclosure.dataset.disclosure);
       }
-      const status = [t(CREATION_PHASES[phase][0]), t(labels[phase]), t(s.discovering && s.pending ?
+      const status = [t(CREATION_PHASES[phase]), t(labels[phase]), t(s.discovering && s.pending ?
         s.creationManual ? 'Preparing insights from your description…' : 'Exploring public pages and preparing your discoveries…'
         : s.pending || s.message)].filter(Boolean).join('. ');
       if (announcement.textContent !== status) announcement.textContent = status;
       const target = [...container.querySelectorAll('[data-profile-key]')].find(n => n.dataset.profileKey === (focused || lastFocusKey));
-      if (target && !target.disabled) { target.focus({ preventScroll: true }); lastFocusKey = null; }
+      if (target && !target.disabled && target.getClientRects().length) { target.focus({ preventScroll: true }); lastFocusKey = null; }
       else if (!s.pending && (focusedTitle || focused || lastFocusKey)) { title.focus({ preventScroll: true }); lastFocusKey = null; }
       else if (s.pending && s.discovering && doc.activeElement === doc.body) container.querySelector('[data-profile-key="creation-cancel-research"]')?.focus();
     }
@@ -2728,7 +2914,7 @@
       options.onBusy?.(!!s.pending || !!s.returning);
       for (const child of [...container.children]) if (child !== announcement) child.remove();
       container.classList.add('guided-brand-profile');
-      container.classList.toggle('profile-builder-active', !!s.builder); container.setAttribute('aria-busy', String(!!s.pending && s.creationPhase === null));
+      container.classList.toggle('profile-builder-active', !!s.builder && s.creationPhase === null); container.setAttribute('aria-busy', String(!!s.pending && s.creationPhase === null));
       container.classList.toggle('profile-creation-active', s.creationPhase !== null);
       if (s.creationPhase !== null) {
         renderCreation(expanded, focused, focusedTitle);
@@ -2749,7 +2935,8 @@
       };
       function normalizedSite(value) { try { return website(value); } catch { return value; } }
       updateWebsiteDraft();
-      button('Brand Creation Journey', identity, () => goToCreation(creationStart(s.brand)), 'open-brand-creation');
+      button(s.creationResume === null ? 'Brand Creation Journey' : 'Resume Brand Creation', identity,
+        () => goToCreation(s.creationResume ?? creationStart(s.brand)), 'open-brand-creation');
       if (!step) {
         node('p', t('These details help shape your future campaigns.'), identity);
         button('Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');

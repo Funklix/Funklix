@@ -149,7 +149,9 @@ async function runJourney(browser, language) {
     await key('open-brand-creation').click();
     assert.equal(await page.locator('.creation-nav li').count(), 5);
     assert.equal(requests.length, 0);
-    await key('creation-detailed-journey').click();
+    assert.equal(await key('creation-detailed-journey').count(), 0);
+    await key('creation-full-profile').click();
+    await key('open-guided-builder').click();
     assert.equal(await page.locator('[data-section-title]').textContent(), de ? 'Entdecken' : 'Discover');
     assert(await key('research-domain').isVisible());
     assert.equal(requests.length, 0);
