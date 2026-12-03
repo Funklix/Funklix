@@ -137,7 +137,9 @@ async function browserJourney() {
     await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website'); await page.waitForFunction(()=>!!brandProfileController.state.candidate); await clickKey('Use this logo');
     await page.waitForFunction(()=>brandProfileController.state.logo==='Logo saved'); assert.equal(r.db.brands[0].logo_source,'discovered');
     while (await page.locator('[data-profile-key^="proposal-"]').count()) { await page.locator('[data-profile-key^="proposal-"]').first().click(); await page.waitForFunction(()=>!brandProfileController.busy()); }
-    await clickKey('Remove logo'); await page.waitForFunction(()=>brandProfileController.state.message==='Logo removed');
+    await clickKey('Remove logo');
+    await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
+    await page.waitForFunction(()=>brandProfileController.state.message==='Logo removed');
     await clickKey('Brand Assets');
     await page.locator('.guided-brand-profile input[type=file]').setInputFiles({name:'local-logo.png',mimeType:'image/png',buffer:png});
     r.setMissingSecret(true); await clickKey('Upload logo');

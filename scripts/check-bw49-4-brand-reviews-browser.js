@@ -165,7 +165,8 @@ async function run(browser) {
     assert.equal(await key('creation-phase-4').getAttribute('aria-current'), 'step');
     await key('creation-phase-3').click();
     assert.equal(traffic.generation, 0);
-    assert.equal(f.requests.filter(request => request.method !== 'GET' && /discovery|generate|enrich/.test(request.path)).length, 0);
+    assert.equal(f.requests.filter(request => request.method !== 'GET'
+      && /discovery|discover-brand-dna|analyze-brand-domain|generate|enrich/.test(request.path)).length, 0);
 
     await key('Avatar direction').fill('Warm light and an indigo workshop apron');
     await key('Regenerate Avatar').click();
@@ -334,9 +335,16 @@ async function runViewer(browser) {
     assert.equal(await f.home.getByRole('button').textContent(), 'View Brand Creation');
     await f.enter();
     await f.key('creation-phase-3').click();
+    const saved = await f.page.evaluate(url => {
+      brandProfileController.state.avatarDraft = { imageUrl: url, userApproved: false };
+      brandProfileController.state.avatarDraftRevision = brandProfileController.state.brand.revision;
+      brandProfileController.render();
+      return brandProfileController.acceptAvatar();
+    }, draftImage);
     assert.equal(await f.key('Save Avatar').count(), 0);
     assert.equal(await f.key('Regenerate Avatar').count(), 0);
-    assert.equal(await f.page.evaluate(() => brandProfileController.acceptAvatar()), false);
+    assert.equal(saved, false);
+    assert.deepEqual(f.traffic.previews, []);
     assert.deepEqual(f.traffic.commits, []);
   } finally { await f.close(); }
 }
