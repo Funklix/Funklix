@@ -468,20 +468,6 @@
           placed('Browse Boards', 'boards', '', 'living'));
       }
       working.append(greeting, continuation);
-      if (avatarStatus === 'ready' && creation && creation.brand.id === m.brand?.id) {
-        const entry = node('section', 'home-creation-entry');
-        entry.setAttribute('aria-labelledby', 'home-creation-title');
-        const mark = identity(creation.brand);
-        const info = node('div', 'home-creation-info');
-        const title = node('h2', '', t('Brand Creation')); title.id = 'home-creation-title';
-        info.append(title, node('p', 'home-creation-brand', creation.brand.name),
-          node('p', '', t('Discover your brand, shape its DNA and create its Avatar.')),
-          node('p', 'home-creation-status', t(creation.status)));
-        const open = button(creation.action, 'brand-creation', m.brand.id);
-        open.className = 'fk-btn fk-btn-primary';
-        entry.append(mark, info, open);
-        working.insertBefore(entry, continuation);
-      }
 
       const signals = livingSignals(c, rows, learning, learningStatus);
       if (signals.length) {
@@ -667,7 +653,24 @@
       const brandActions = node('div', 'home-context-actions');
       if (m.brand) brandActions.append(placed('Brand Profile', 'profile', m.brand.id, 'header'));
       if (['owner', 'admin'].includes(m.workspace.role)) brandActions.append(placed('Manage Brands', 'brands', '', 'header'));
-      brandControls.append(brandActions);
+      if (avatarStatus === 'ready' && creation && creation.brand.id === m.brand?.id) {
+        const entry = node('section', 'home-creation-entry');
+        entry.setAttribute('aria-labelledby', 'home-creation-title');
+        const mark = identity(creation.brand);
+        const info = node('div', 'home-creation-info');
+        const title = node('h2', '', t('Brand Creation')); title.id = 'home-creation-title';
+        const creationContext = node('p', 'home-creation-context');
+        creationContext.append(node('span', 'home-creation-brand', creation.brand.name), ' · ',
+          node('span', 'home-creation-status', t(creation.status)));
+        info.append(title, creationContext);
+        const description = node('p', 'home-creation-description', t('Discover your brand, shape its DNA and create its Avatar.'));
+        const open = button(creation.action, 'brand-creation', m.brand.id);
+        open.className = 'fk-btn fk-btn-primary';
+        entry.append(mark, info, description, open);
+        const footer = node('div', 'home-brand-actions');
+        footer.append(entry, brandActions);
+        brandControls.append(footer);
+      } else brandControls.append(brandActions);
       hero.append(brandControls);
       if (!m.workspace.brands.length && ['owner', 'admin'].includes(m.workspace.role) && actions.brandCreate) {
         const start = button('Start with a website', 'brand-create');

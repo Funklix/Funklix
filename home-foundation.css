@@ -485,31 +485,63 @@
   #home-foundation :is(.home-living-resume, .home-avatar-entry) .fk-btn-primary { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
 }
 
+#home-foundation .home-brand-actions {
+  container: brand-actions / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 6px 12px;
+}
+#home-foundation .home-brand-actions > .home-context-actions {
+  flex-direction: var(--home-brand-actions-flow, column);
+  align-items: flex-start;
+  gap: 4px 16px;
+}
 #home-foundation .home-creation-entry {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 14px;
+  grid-template-areas: "mark info action" ". description description";
+  align-items: center;
+  gap: 2px 10px;
+  padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--home-ink) 35%, var(--fk-color-border-default));
   border-radius: 16px;
   background: color-mix(in srgb, var(--home-accent) 7%, var(--fk-color-surface-elevated));
 }
+#home-foundation .home-creation-entry .home-identity { grid-area: mark; width: 36px; height: 36px; border-radius: 10px; }
+#home-foundation .home-creation-info { grid-area: info; min-width: 0; }
+#home-foundation .home-creation-description { grid-area: description; }
 #home-foundation .home-creation-entry h2 { margin: 0; font-size: 1rem; }
 #home-foundation .home-creation-entry p {
-  margin: 3px 0 0;
+  margin: 0;
   font-size: .85rem;
-  line-height: 1.4;
+  line-height: 1.35;
   overflow-wrap: anywhere;
   color: var(--fk-color-text-secondary);
 }
 #home-foundation .home-creation-entry .home-creation-brand { font-weight: 700; color: var(--fk-color-text-primary); }
 #home-foundation .home-creation-entry .home-creation-status { font-weight: 650; color: var(--home-ink); }
-#home-foundation .home-creation-entry .fk-btn { min-height: 44px; align-self: center; white-space: normal; }
-@media (max-width: 1100px) {
-  #home-foundation .home-creation-entry { grid-template-columns: auto minmax(0, 1fr); }
-  #home-foundation .home-creation-entry .fk-btn { grid-column: 1 / -1; justify-self: start; }
+#home-foundation .home-creation-entry .fk-btn {
+  grid-area: action;
+  min-height: 44px;
+  max-inline-size: 21ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 900px) {
+  #home-foundation .home-brand-actions {
+    grid-template-columns: minmax(0, 1fr);
+    --home-brand-actions-flow: row;
+  }
+}
+@container brand-actions (max-width: 430px) {
+  #home-foundation .home-creation-entry {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "mark info" "description description" "action action";
+    row-gap: 8px;
+    padding: 10px;
+  }
+  #home-foundation .home-creation-entry .fk-btn { justify-self: start; max-inline-size: 100%; }
 }
 @media (forced-colors: active) {
   #home-foundation .home-creation-entry { border-color: CanvasText; background: Canvas; }
