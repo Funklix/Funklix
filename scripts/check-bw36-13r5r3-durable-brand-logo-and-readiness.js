@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { finishBrandProfileSave } = require('./fixtures/home-browser');
 const { openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { runtime, W, B, EMAIL, png, clone } = require('./fixtures/bw36-13r5-local-runtime');
@@ -137,7 +138,8 @@ async function browserJourney(runtimeOptions) {
     await page.locator('#home-nav-btn').click(); assert.equal(await page.locator('#brand-leave-dialog').count(), 0, 'Logo upload alone clears dirty state');
     await page.locator('#brand-core-nav-btn').click(); await ready(); await key('Brand Assets').click();
     const metadata = clone(Object.fromEntries(Object.entries(r.db.brands[0]).filter(([k]) => k.startsWith('logo_'))));
-    await key('Confirm and save Brand Profile').click(); await page.waitForFunction(() => brandProfileController.state.message === 'Brand Profile saved' && !brandProfileController.busy());
+    await key('Confirm and save Brand Profile').click(); await finishBrandProfileSave(page);
+    assert.equal(await page.evaluate(() => brandProfileController.state.message), 'Brand Profile saved');
     assert.equal(await page.evaluate(() => brandProfileController.dirty()), false);
     assert.deepEqual(Object.fromEntries(Object.entries(r.db.brands[0]).filter(([k]) => k.startsWith('logo_'))), metadata);
     await page.locator('#home-nav-btn').click(); assert.equal(await page.locator('#brand-leave-dialog').count(), 0);

@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { EMAIL, clone } = require('./fixtures/bw36-13r5-local-runtime');
@@ -125,7 +125,7 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       const correction = 'Erkläre, welche Wartungsschritte vor dem Termin abgestimmt werden.';
       await key('Content guidelines').fill(correction);
       await key('Confirm and save Brand Profile').click();
-      await p.waitForFunction(() => !brandProfileController.busy());
+      await finishBrandProfileSave(p);
       assert.deepEqual(clone(f.r.db.brands[0].brand_core.contentGuidelines), [correction]);
       assert.equal(calls, 1, 'repairing a withheld field uses the existing manual save');
       const idle = () => p.waitForFunction(() => !brandProfileController.busy());

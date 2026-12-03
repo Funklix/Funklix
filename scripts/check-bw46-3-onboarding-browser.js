@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 // Real application, protected controller and HTTP handlers; fictional research and AI only.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -79,7 +79,7 @@ function luminance(color) {
         await key('Discard enrichment draft').click();await key('Overview').click();
         await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
         assert.equal(await key('Brand description').inputValue(),'My reviewed repair workshop');
-        await key('Brand description').fill('Edited after reload');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('Brand description').fill('Edited after reload');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         assert.equal(f.r.db.brands[0].brand_core.brandCore,'Edited after reload');
         await key('Voice & Messaging').click();
         await p.locator('[data-field=toneOfVoice] summary').click();await key('questions-toneOfVoice').click();await p.waitForFunction(()=>!brandProfileController.busy());
@@ -124,15 +124,15 @@ function luminance(color) {
         await p.locator('.profile-founder>summary').click();
         const factKeys=Object.keys(fields);
         for (const fact of factKeys) await key('founder-'+fact).fill('Reviewed '+fact);
-        await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
         for (const fact of factKeys) assert.equal(await key('founder-'+fact).inputValue(),'Reviewed '+fact,'structured Founder edit/save/reload '+fact);
         for (const fact of factKeys) await key('founder-'+fact).fill('');
-        await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
         for (const fact of factKeys) assert.equal(await key('founder-'+fact).inputValue(),'','structured Founder clear/reload '+fact);
         for (const fact of factKeys) await key('founder-'+fact).fill('Corrected '+fact);
-        await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
         for (const fact of factKeys) assert.equal(await key('founder-'+fact).inputValue(),'Corrected '+fact,'structured Founder subsequent edit/save/reload '+fact);
 
@@ -147,16 +147,16 @@ function luminance(color) {
 
         await key('founder-narrative-draft').fill('');await key('Accept Founder Story').click();
         assert.equal(await key('founder-narrative-draft').evaluate(n=>n.checkValidity()),false,'empty narrative cannot be accepted');
-        await key('founder-narrative-draft').fill('Reviewed origin of Northstar Repair.');await key('Accept Founder Story').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('founder-narrative-draft').fill('Reviewed origin of Northstar Repair.');await key('Accept Founder Story').click();await finishBrandProfileSave(p);
         tile=f.r.db.brands[0].brand_core.customTiles.find(t=>t.moduleType==='founder_story');assert.equal(tile.content,'Reviewed origin of Northstar Repair.');assert(tile.moduleData.founderStoryLifecycle.acceptedAt);
-        await key('founder-motivation').fill('Keep tools useful');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('founder-motivation').fill('Keep tools useful');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         tile=f.r.db.brands[0].brand_core.customTiles.find(t=>t.moduleType==='founder_story');assert.equal(tile.moduleData.founderStoryLifecycle.status,'draft','manual correction retires old acceptance');
         // Generated DNA edits bind to the generated draft that explicit acceptance saves.
         await key('Brand DNA').click();await p.evaluate(()=>{brandProfileController.state.dnaDraft={primaryArchetype:'Hero',secondaryArchetype:'Sage'};brandProfileController.render();});
-        await key('dna-primaryArchetype').fill('Creator');await key('Save Brand DNA').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('dna-primaryArchetype').fill('Creator');await key('Save Brand DNA').click();await finishBrandProfileSave(p);
         assert.equal(f.r.db.brands[0].brand_core.brandDNA.primaryArchetype,'Creator');
         await key('Audience').click();const before=f.r.db.brands[0].brand_core.personas.length;
-        if(before){await key('remove-persona-0').click();await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(f.r.db.brands[0].brand_core.personas.length,before-1);}
+        if(before){await key('remove-persona-0').click();await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);assert.equal(f.r.db.brands[0].brand_core.personas.length,before-1);}
         await key('Overview').click();
         for(const theme of ['light','dark'])for(const width of [1440,768,375,320,720]){
           await p.setViewportSize({width,height:960});await p.evaluate(theme=>{document.documentElement.dataset.theme=theme;brandProfileController.render();},theme);
@@ -208,7 +208,7 @@ function luminance(color) {
       await p.locator('[data-disclosure="proposal-edit:personas"]>summary').click();await key('enrichment-personas-0-name').fill('Reviewed audience');await key('enrichment-personas-0-note').fill('Reviewed need');await key('accept-enrichment-personas').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});
       assert.equal(audience.r.db.brands[0].brand_core.personas[0].name,'Reviewed audience');
       const beforeRemoval=clone(audience.r.db.brands[0].brand_core);await key('Audience').click();await key('remove-persona-0').click();
-      await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+      await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
       assert.deepEqual(clone(audience.r.db.brands[0].brand_core),{...beforeRemoval,personas:[]},'removing an adopted audience preserves every unrelated nested field and evidence');
       assert.equal(await key('persona-0-name').count(),0);assert.deepEqual(clone(audience.r.db.boards),snapshot);
@@ -220,14 +220,14 @@ function luminance(color) {
       await p.evaluate(()=>openRegularBrandProfile());await p.waitForFunction(()=>brandProfileController && canonicalBrandDetail.status==='ready');
         await openFullBrandProfile(p);
       assert.equal(await key('Website').inputValue(),'https://legacy.example/');await key('Website').fill('');
-      await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+      await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       assert.equal(legacy.r.db.brands[0].brand_core.website,'','explicit clear also clears existing legacy fallback');
       assert.equal(await p.evaluate(()=>brandProfileController.contentDirty()),false);
       await p.reload();await p.waitForFunction(()=>state.workspaceCatalog.status==='ready'&&!state.isBoardLoading&&!state.isBoardHydrating);
       await p.evaluate(()=>{clearAutosaveTimer();stopPresenceLite();stopBoardRefreshPolling();openRegularBrandProfile();});await p.waitForFunction(()=>brandProfileController && canonicalBrandDetail.status==='ready');
         await openFullBrandProfile(p);
       assert.equal(await key('Website').inputValue(),'','fresh browser session cannot resurrect the legacy URL');
-      await key('Website').fill('https://corrected.example/');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+      await key('Website').fill('https://corrected.example/');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(await key('Website').inputValue(),'https://corrected.example/');
       assert.deepEqual(clone(legacy.r.db.boards),snapshot);legacy.writes.length=0;
       console.log('PASS BW-46.3 legacy Website: explicit clear, clean confirmed state, fresh browser reload, subsequent edit/save/reload and campaign isolation');

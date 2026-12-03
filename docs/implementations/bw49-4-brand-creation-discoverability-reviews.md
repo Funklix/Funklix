@@ -49,7 +49,7 @@ The workflow was replayed against disposable PostgreSQL 17.6 and 18.4 services u
 | BW-49.1–49.4 Brand Creation, Avatar provider contract and protected reviews | Pass | Pass |
 | BW-43 expanded Journey source reflow | Baseline failure | Baseline failure |
 
-The same BW-43 assertion fails on unchanged `main` at `07599bf`. The standalone BW-43 and BW-49.4 native Chromium 200% zoom checks pass.
+The same BW-43 assertion fails on unchanged `main` at `07599bf`. The standalone BW-43 and BW-49.4 native Chromium 200% zoom checks pass. Both initial hosted jobs passed BW-43 and BW-49.4 with Playwright Chromium, then stopped at a BW-42 fixture that still expected a browser confirmation. That fixture now confirms in the dialog and passes locally.
 
 ## Real application screenshots
 

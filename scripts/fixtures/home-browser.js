@@ -89,3 +89,12 @@ module.exports.openFullBrandProfile = async (page, section = 'Overview') => {
   if (!await menu.evaluate(node => node.open)) await menu.locator(':scope > summary').click();
   await page.locator(`.profile-legacy-nav [data-profile-key="${section}"]`).click();
 };
+
+// Finish a save in fixtures that exercise downstream Profile behavior.
+module.exports.finishBrandProfileSave = async page => {
+  const review = page.locator('.brand-suggestion-dialog[open]');
+  await page.waitForFunction(() => document.querySelector('.brand-suggestion-dialog[open]')
+    || canonicalBrandDetail.status !== 'submitting' && !brandProfileController?.busy());
+  if (await review.count()) await review.locator('.fk-btn-primary').click();
+  await page.waitForFunction(() => canonicalBrandDetail.status !== 'submitting' && !brandProfileController?.busy());
+};
