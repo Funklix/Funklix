@@ -24,7 +24,7 @@ async function open(){
    }
    return response(brand);
   };
-  window.fixture={context,requests,reviews,getBrand:()=>structuredClone(brand),session:FunklixBrandProfileSetup.createSession({brand:structuredClone(brand),getContext:()=>context,fetchImpl,requestId:()=>crypto.randomUUID(),validateBrand:(b,id)=>b?.id===id&&Number.isSafeInteger(b.revision),confirmReview:async text=>{reviews.push(text);return true;},onSave(){},onLogo(){}})};
+  window.fixture={context,requests,reviews,getBrand:()=>structuredClone(brand),session:FunklixBrandProfileSetup.createSession({brand:structuredClone(brand),getContext:()=>context,fetchImpl,requestId:()=>crypto.randomUUID(),validateBrand:(b,id)=>b?.id===id&&Number.isSafeInteger(b.revision),confirmReview:async (text, preview)=>{reviews.push({text, changes:preview.changes});return true;},onSave(){},onLogo(){}})};
  });
  return {browser,page};
 }

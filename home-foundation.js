@@ -170,10 +170,10 @@
     } catch (_) { return null; } // Unknown readiness must not hide a confirmed Avatar.
   }
 
-  function create({ host, context, text: t = s => s, actions, brandReader, acceptedAvatar, fetchImpl = root.fetch.bind(root) }) {
+  function create({ host, context, text: t = s => s, actions, brandReader, acceptedAvatar, creationEntry, fetchImpl = root.fetch.bind(root) }) {
     let scope = null, request = null, rows = [], status = 'idle', filter = 'all', disposed = false;
     let learningRequest = null, learning = null, learningStatus = 'idle', runtimeKey = '';
-    let avatar = null, avatarCanEdit = null, avatarStatus = 'idle', avatarRequest = null, imageFailure = '', messageKey = null, onboarding = null;
+    let avatar = null, avatarCanEdit = null, avatarStatus = 'idle', avatarRequest = null, imageFailure = '', messageKey = null, onboarding = null, creation = null;
     const doc = host.ownerDocument;
     const boardActionContexts = new WeakMap();
     const actionScopes = new WeakMap();
@@ -468,6 +468,20 @@
           placed('Browse Boards', 'boards', '', 'living'));
       }
       working.append(greeting, continuation);
+      if (avatarStatus === 'ready' && creation && creation.brand.id === m.brand?.id) {
+        const entry = node('section', 'home-creation-entry');
+        entry.setAttribute('aria-labelledby', 'home-creation-title');
+        const mark = identity(creation.brand);
+        const info = node('div', 'home-creation-info');
+        const title = node('h2', '', t('Brand Creation')); title.id = 'home-creation-title';
+        info.append(title, node('p', 'home-creation-brand', creation.brand.name),
+          node('p', '', t('Discover your brand, shape its DNA and create its Avatar.')),
+          node('p', 'home-creation-status', t(creation.status)));
+        const open = button(creation.action, 'brand-creation', m.brand.id);
+        open.className = 'fk-btn fk-btn-primary';
+        entry.append(mark, info, open);
+        working.insertBefore(entry, continuation);
+      }
 
       const signals = livingSignals(c, rows, learning, learningStatus);
       if (signals.length) {
@@ -760,14 +774,14 @@
       host.append(section, intelligence(c, m), boardIntelligence(c, m), orientation);
       if (focused) {
         const restored = Array.from(host.querySelectorAll('[data-home-focus]')).find(e => e.dataset.homeFocus === focused);
-        const retiredSignal = focused.startsWith('signal-') || focused.startsWith('onboarding-profile:');
+        const retiredSignal = focused.startsWith('signal-') || focused.startsWith('onboarding-profile:') || focused.startsWith('brand-creation:');
         (restored || (retiredSignal ? host.querySelector('#home-living-title')
           : focused.startsWith('board:') ? host.querySelector('[data-home-action=expand]') : null))?.focus({ preventScroll: true });
       }
       if (focusedContext) contextNotice.querySelector(`[data-context-action="${focusedContext}"]`)?.focus({ preventScroll: true });
     }
     function invalidateLearnings() { learningRequest?.controller.abort(); learningRequest = null; learning = null; learningStatus = 'idle'; }
-    function invalidateAvatar() { avatarRequest = null; avatar = null; avatarCanEdit = null; avatarStatus = 'idle'; imageFailure = ''; onboarding = null; }
+    function invalidateAvatar() { avatarRequest = null; avatar = null; avatarCanEdit = null; avatarStatus = 'idle'; imageFailure = ''; onboarding = null; creation = null; }
     function invalidate() { invalidateAvatar(); messageKey = null; request?.controller.abort(); request = null; rows = []; status = 'idle'; invalidateLearnings(); }
     function sync() {
       if (disposed) return;
@@ -784,12 +798,13 @@
     async function loadAvatar(force = false) {
       const current = context(), brand = model(current).brand;
       if (!brand || current.view !== 'home' || disposed || avatarRequest) return;
-      const token = {}; avatarRequest = token; avatarStatus = 'loading'; avatar = null; imageFailure = ''; onboarding = null; draw();
+      const token = {}; avatarRequest = token; avatarStatus = 'loading'; avatar = null; imageFailure = ''; onboarding = null; creation = null; draw();
       try {
         const detail = await brandReader.read(brand.id, { force });
         if (avatarRequest !== token || !sameScope(current, context())) return;
         avatarCanEdit = detail.access.canEditCanonicalBrand === true;
         onboarding = contextualOnboarding(detail, root.FunklixBrandProfileSetup?.readiness);
+        if (creationEntry) creation = { brand: detail, ...creationEntry(detail) };
         const accepted = acceptedAvatar(detail);
         avatar = accepted ? { imageUrl: accepted.imageUrl } : null; avatarStatus = 'ready';
       } catch (error) {
@@ -895,16 +910,19 @@
           const text = host.querySelector('#home-avatar-message');
           if (text) { text.dataset.manualChange = ''; text.setAttribute('tabindex', '-1'); text.focus({ preventScroll: true }); }
         }
-        else if (action === 'onboarding-profile' && m.brand?.id === id && avatarStatus === 'ready' && onboarding) {
+        else if (m.brand?.id === id && avatarStatus === 'ready'
+          && (action === 'onboarding-profile' && onboarding || action === 'brand-creation' && creation?.brand.id === id)) {
           const origin = () => {
             const current = context();
             // A confirmed Profile save replaces the catalog projection. Resolve
             // fresh controls for the same actor/Workspace/Brand after returning.
             if (current.view !== 'home' || current.account !== c.account || current.identity !== c.identity
               || current.workspaceId !== c.workspaceId || model(current).brand?.id !== id) return null;
-            return host.querySelector('[data-home-action=onboarding-profile]') || host.querySelector('#home-living-title');
+            return host.querySelector(`[data-home-action="${action}"]`) || host.querySelector('#home-living-title');
           };
-          actions.profile({ ...m.brand, workspace_id: m.workspace.id, section: onboarding.section }, origin);
+          const targetBrand = { ...m.brand, workspace_id: m.workspace.id };
+          if (action === 'brand-creation') actions.creation(targetBrand, origin);
+          else actions.profile({ ...targetBrand, section: onboarding.section }, origin);
         }
         else if (action === 'avatar-retry' && m.brand?.id === id) { invalidateAvatar(); void loadAvatar(true); host.querySelector('.home-avatar-slot')?.focus({ preventScroll: true }); }
         else if (action === 'avatar-profile' && m.brand?.id === id && avatarStatus === 'ready' && !avatar)

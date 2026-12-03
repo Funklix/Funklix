@@ -1001,3 +1001,80 @@ figure.brand-dna-avatar-preview img {
 .brand-dna-avatar-actions[hidden] {
   display: none;
 }
+
+.guided-brand-profile .profile-creation-link {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin-top: 14px;
+}
+.guided-brand-profile .profile-creation-link h4 { margin: 0; font-size: 1rem; }
+.guided-brand-profile .profile-creation-link p { margin: 0; }
+.guided-brand-profile .profile-creation-link .profile-creation-link-status {
+  color: var(--fk-color-text-link);
+  font-size: .85rem;
+  font-weight: 650;
+}
+.guided-brand-profile .profile-creation-link button { margin-top: 5px; }
+.guided-brand-profile .profile-legacy-journey {
+  min-height: 44px;
+  margin-top: 5px;
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fk-color-text-secondary);
+  font-size: .85rem;
+}
+
+.brand-suggestion-dialog[open] {
+  width: min(660px, calc(100vw - 24px));
+  gap: 8px;
+  border-radius: 22px;
+}
+.brand-suggestion-dialog > p {
+  margin: 0 0 6px;
+  color: var(--fk-color-text-secondary);
+  line-height: 1.5;
+}
+.brand-suggestion-dialog .profile-confirm-changes { padding: 2px 6px; scrollbar-gutter: stable; }
+.brand-suggestion-dialog .profile-confirm-changes:focus-visible { outline-offset: -2px; }
+.brand-suggestion-dialog .profile-confirm-changes h3 { margin: 0 0 8px; }
+.brand-suggestion-dialog .profile-review-actions {
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--fk-color-border-default);
+  margin: 0;
+}
+.brand-suggestion-dialog .profile-review-actions button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.profile-review-values,
+.profile-confirm-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profile-review-values > div,
+.profile-confirm-images figure {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--fk-color-border-default);
+  border-radius: 12px;
+  background: var(--fk-color-surface-input);
+}
+.profile-review-values > div > strong:first-child,
+.profile-confirm-images figcaption { color: var(--fk-color-text-secondary); font-size: .85rem; font-weight: 700; }
+.profile-review-values ul { padding-inline-start: 1.25rem; }
+.profile-confirm-images img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; margin-top: 8px; }
+.profile-confirm-logo img { width: min(100%, 112px); }
+@media (max-width: 440px) {
+  .profile-review-values { grid-template-columns: minmax(0, 1fr); }
+  .brand-suggestion-dialog .profile-review-actions button { flex: 1 1 100%; }
+}
+@media (forced-colors: active) {
+  .brand-suggestion-dialog :focus-visible { outline-color: Highlight; }
+  .profile-review-values > div, .profile-confirm-images figure, .brand-suggestion-dialog .profile-review-actions {
+    border-color: CanvasText;
+    color: CanvasText;
+    background: Canvas;
+  }
+}

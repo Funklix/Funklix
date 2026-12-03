@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const profile = require('../brand-profile-setup');
+const { logoWritePreview } = require('./fixtures/bw36-13r5-local-runtime');
 const clone = value => structuredClone(value);
 function fixture() {
   const id = randomUUID(), workspace = randomUUID();
@@ -15,11 +16,14 @@ function fixture() {
   const fetchImpl = async (url, init = {}) => {
     assert(url.startsWith(`/api/brands/${id}`), 'No external transport');
     const input = init.body && JSON.parse(init.body);
-    if (url.endsWith('/write-preview')) return response(200, { changes: [] });
+    if (url.endsWith('/write-preview')) return input.expected_revision === brand.logo_revision
+      ? response(200, logoWritePreview(input, brand.logo_url ? id + '/' + brand.logo_revision + '.png' : null))
+      : response(409, { code: 'STALE_UPDATE' });
     if (init.method === 'POST') {
       posts.push(clone(input));
       if (mode === 'fail') return response(500, { error: { code: 'UPDATE_FAILED' } });
       let receipt = receipts.get(input.request_id);
+      if (init.headers['X-Brand-Receipt-Only']) assert(receipt, 'Receipt-only requires an existing commit');
       if (!receipt) {
         assert.equal(input.workspace_id, workspace);
         assert.equal(input.expected_revision, brand.logo_revision);
@@ -39,7 +43,7 @@ function fixture() {
   };
   const session = profile.createSession({ brand: clone(brand), getContext: () => context, fetchImpl,
     requestId: randomUUID, validateBrand: (value, expected) => value?.id === expected && Number.isSafeInteger(value.revision),
-    onSave() {}, onLogo() { onLogo++; } });
+    confirmReview: async () => true, onSave() {}, onLogo() { onLogo++; } });
   return { session, posts, history, assets, receipts, setMode(value) { mode = value; },
     change(value) { context = { ...context, ...value }; }, release() { deferred(); },
     get brand() { return clone(brand); }, get projections() { return onLogo; } };

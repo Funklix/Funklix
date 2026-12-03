@@ -484,3 +484,33 @@
   #home-foundation .home-living :is(button, .home-avatar-message):focus-visible { outline-color: Highlight; }
   #home-foundation :is(.home-living-resume, .home-avatar-entry) .fk-btn-primary { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
 }
+
+#home-foundation .home-creation-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--home-ink) 35%, var(--fk-color-border-default));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--home-accent) 7%, var(--fk-color-surface-elevated));
+}
+#home-foundation .home-creation-entry h2 { margin: 0; font-size: 1rem; }
+#home-foundation .home-creation-entry p {
+  margin: 3px 0 0;
+  font-size: .85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--fk-color-text-secondary);
+}
+#home-foundation .home-creation-entry .home-creation-brand { font-weight: 700; color: var(--fk-color-text-primary); }
+#home-foundation .home-creation-entry .home-creation-status { font-weight: 650; color: var(--home-ink); }
+#home-foundation .home-creation-entry .fk-btn { min-height: 44px; align-self: center; white-space: normal; }
+@media (max-width: 1100px) {
+  #home-foundation .home-creation-entry { grid-template-columns: auto minmax(0, 1fr); }
+  #home-foundation .home-creation-entry .fk-btn { grid-column: 1 / -1; justify-self: start; }
+}
+@media (forced-colors: active) {
+  #home-foundation .home-creation-entry { border-color: CanvasText; background: Canvas; }
+}

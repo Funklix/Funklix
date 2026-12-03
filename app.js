@@ -3515,7 +3515,35 @@ function patchCatalogBrandLogo(brandId,logo){
   projectDialogController?.reconcileBrand?.(brandId,projection);
   renderWorkspaceSidebar();renderBoardBrandAssociation();
 }
-async function mutateBrandLogo(brand,action,extra,status){const generation=canonicalBrandDetail.requestId,account=state.user,workspaceId=state.workspaceCatalog.activeWorkspaceId;status.textContent=action==='discover'?'Searching…':'Updating logo…';try{const input={contract:'brand_logo_v1',action,expected_revision:brand.logo_revision||0,request_id:crypto.randomUUID(),workspace_id:workspaceId,...extra};const {response,payload:data}=await BrandWriteContract.submitLogo({fetchImpl:fetch,brandId:brand.id,input,current:()=>generation===canonicalBrandDetail.requestId&&state.user===account&&state.workspaceCatalog.activeWorkspaceId===workspaceId});if(generation!==canonicalBrandDetail.requestId||canonicalBrandDetail.brandId!==brand.id)return;if(!response.ok){status.textContent=data?.error?.code==='STALE_UPDATE'?brandLogoCopy('stale'):data?.error?.code==='PERMISSION_DENIED'?brandLogoCopy('denied'):brandLogoCopy('failed');return;}Object.assign(brand,data.logo);patchCatalogBrandLogo(brand.id,data.logo);renderCanonicalBrandDetail();el.brandWorkspaceDetailStatus.textContent=action==='discover'?brandLogoCopy('found'):'Brand logo updated.';}catch{status.textContent=brandLogoCopy('failed');}}
+async function mutateBrandLogo(brand, action, extra, status) {
+  const generation = canonicalBrandDetail.requestId, account = state.user, workspaceId = state.workspaceCatalog.activeWorkspaceId;
+  const current = () => generation === canonicalBrandDetail.requestId && state.user === account
+    && state.workspaceCatalog.activeWorkspaceId === workspaceId && canonicalBrandDetail.brandId === brand.id
+    && el.brandWorkspaceDetail.open;
+  status.textContent = action === 'discover' ? uiText('Searching…') : uiText('Updating logo…');
+  try {
+    const input = { contract: 'brand_logo_v1', action, expected_revision: brand.logo_revision || 0,
+      request_id: crypto.randomUUID(), workspace_id: workspaceId, ...extra };
+    const { response, payload } = await BrandWriteContract.submitLogo({ fetchImpl: fetch, brandId: brand.id, input, current,
+      confirmReview: canonicalBrandReview(brand, current, true) });
+    if (!current()) return;
+    if (!response.ok) {
+      status.textContent = brandLogoCopy(payload?.error?.code === 'STALE_UPDATE' ? 'stale'
+        : payload?.error?.code === 'PERMISSION_DENIED' ? 'denied' : 'failed');
+      return;
+    }
+    const confirmed = await canonicalBrandReader.read(brand.id, { force: true });
+    if (!current()) return;
+    if (confirmed.logo_revision !== payload?.logo?.logo_revision || confirmed.logo_url !== payload?.logo?.logo_url) throw new Error('LOGO_READBACK');
+    Object.assign(brand, confirmed);
+    patchCatalogBrandLogo(brand.id, confirmed);
+    renderCanonicalBrandDetail();
+    el.brandWorkspaceDetailStatus.textContent = action === 'discover' ? brandLogoCopy('found') : uiText('Logo saved');
+  } catch (error) {
+    if (current()) status.textContent = error.code === 'REVIEW_CANCELLED' ? uiText('Review canceled. Your drafts are retained.') : brandLogoCopy('failed');
+  }
+}
+
 function renderBrandLogoEditor(container,brand){const section=document.createElement('section');section.className='brand-logo-editor';const preview=document.createElement('div');preview.className='brand-logo-preview';window.FunklixBrandLogo?.render(preview,brand,{label:brandLogoCopy('title')});const body=document.createElement('div');const heading=document.createElement('h3');heading.textContent=brandLogoCopy('title');const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.textContent=BRAND_LOGO_MUTATIONS_ENABLED?(brand.logo_url?'':brandLogoCopy('empty')):brandLogoCopy('contained');body.append(heading,status);if(BRAND_LOGO_MUTATIONS_ENABLED&&brand.access.canEditCanonicalBrand){const actions=document.createElement('div');actions.className='brand-logo-actions';const input=document.createElement('input');input.type='file';input.className='brand-logo-file';input.accept='image/png,image/jpeg,image/webp,image/gif';input.id=`brand-logo-file-${brand.id}`;const upload=document.createElement('label');upload.className='fk-btn fk-btn-primary';upload.htmlFor=input.id;upload.tabIndex=0;upload.textContent=brand.logo_url?brandLogoCopy('change'):brandLogoCopy('upload');upload.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click();}});input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)){status.textContent=brandLogoCopy('unsupported');return;}if(file.size>2*1024*1024){status.textContent=brandLogoCopy('large');return;}const reader=new FileReader();reader.onload=()=>mutateBrandLogo(brand,'upload',{mime_type:file.type,image_base64:String(reader.result).split(',')[1]},status);reader.readAsDataURL(file);});actions.append(input,upload);const website=brand.brand_core?.brandAssets?.domain||brand.brand_core?.website||brand.brand_core?.domain;if(website){const find=document.createElement('button');find.type='button';find.className='fk-btn fk-btn-secondary';find.textContent=brandLogoCopy('find');find.addEventListener('click',()=>mutateBrandLogo(brand,'discover',{website},status));actions.append(find);}if(brand.logo_url){const remove=document.createElement('button');remove.type='button';remove.className='fk-btn fk-btn-ghost';remove.textContent=brandLogoCopy('remove');remove.addEventListener('click',()=>{mutateBrandLogo(brand,'remove',{},status);});actions.append(remove);}body.append(actions);}section.append(preview,body);container.append(section);}
 
 async function renderBrandTeamSection(container, brand) {
@@ -3646,6 +3674,13 @@ function guardBrandProfileLeave(resume) {
   return false;
 }
 
+function canonicalBrandReview(previous, current, isLogo = false) {
+  return (_, preview, submitted) => window.FunklixBrandProfileSetup.reviewDialog({
+    document, language: () => state.uiLanguage, previous, current, preview,
+    ...(isLogo ? { logoInput: submitted } : { command: submitted })
+  });
+}
+
 function confirmCanonicalBrandDiscard(resume = cancelCanonicalBrandEditing) {
   return guardBrandProfileLeave(resume);
 }
@@ -3707,21 +3742,31 @@ async function submitCanonicalBrandEditing(event) {
   const controller = new AbortController();
   detail.saveId = saveId; detail.saveController = controller; detail.status = "submitting";
   el.brandWorkspaceEditFeedback.textContent = ""; renderCanonicalBrandDetail();
+  const stillCurrent = () => canonicalBrandDetail === detail && detail.saveId === saveId && detail.saveController === controller
+    && detail.brandId === selection.id && detail.userEmail === (state.user?.email || "").trim().toLowerCase()
+    && state.user === account && state.workspaceCatalog.generation === generation && state.workspaceCatalog.activeWorkspaceId === workspaceId
+    && state.workspaceCatalog.status === 'ready' && el.brandWorkspaceDetail.open;
   try {
     const submission = await BrandWriteContract.submit({ fetchImpl: fetch, brandId: detail.brandId, command: writeCommand,
-      pending: detail.pendingWrite || (detail.pendingWrite = {}),
-      current: () => state.user === account && state.workspaceCatalog.generation === generation && state.workspaceCatalog.activeWorkspaceId === workspaceId });
+      pending: detail.pendingWrite || (detail.pendingWrite = {}), current: stillCurrent,
+      confirmReview: canonicalBrandReview(detail.brand, stillCurrent) });
     const response = submission.response;
-    const stillCurrent = () => canonicalBrandDetail === detail && detail.saveId === saveId && detail.saveController === controller
-      && detail.brandId === selection.id && detail.userEmail === (state.user?.email || "").trim().toLowerCase()
-      && state.user === account && state.workspaceCatalog.generation === generation && state.workspaceCatalog.activeWorkspaceId === workspaceId
-      && state.workspaceCatalog.status === 'ready' && el.brandWorkspaceDetail.open;
     if (!stillCurrent()) return;
     if (!response.ok) { detail.saveController = null; }
     if (response.status === 409) { detail.status = "conflict"; renderCanonicalBrandDetail(); return; }
     if (!response.ok) { detail.status = "save-error"; el.brandWorkspaceEditFeedback.textContent = canonicalBrandSaveError(response.status); renderCanonicalBrandDetail(); return; }
-    let brand = null;
-    try { brand = submission.payload; } catch (_error) { /* malformed below */ }
+    let brand = submission.payload;
+    if (isCanonicalBrandDetail(brand, detail.brandId) && writeCommand.changes.some(BrandWriteContract.destructive)) {
+      const readback = await fetch(`/api/brands/${detail.brandId}`, {
+        method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: controller.signal
+      });
+      const verified = readback.ok ? await readback.json().catch(() => null) : null;
+      if (!isCanonicalBrandDetail(verified, detail.brandId) || verified.workspace_id !== workspaceId
+        || verified.revision !== brand.revision || verified.name !== brand.name
+        || !BrandWriteContract.equal(brand.brand_core, verified.brand_core)
+        || verified.logo_revision !== brand.logo_revision || verified.logo_url !== brand.logo_url) brand = null;
+      else brand = verified;
+    }
     if (!stillCurrent()) return;
     detail.saveController = null;
     if (detail.saveId !== saveId || !isCanonicalBrandDetail(brand, detail.brandId) || brand.revision !== expectedRevision
@@ -3733,7 +3778,12 @@ async function submitCanonicalBrandEditing(event) {
     catch { el.brandWorkspaceDetailStatus.textContent = uiText('Brand Profile saved. Refresh the view if the update is not visible everywhere yet.'); }
 
   } catch (error) {
-    if (error?.name === "AbortError" || detail.saveId !== saveId) return;
+    if (error?.name === "AbortError" || !stillCurrent()) return;
+    if (error.code === 'REVIEW_CANCELLED') {
+      detail.saveController = null; detail.status = 'editing';
+      el.brandWorkspaceEditFeedback.textContent = uiText('Review canceled. Your drafts are retained.');
+      renderCanonicalBrandDetail(); el.brandWorkspaceEditSave?.focus(); return;
+    }
     detail.saveController = null; detail.status = "save-error";
     el.brandWorkspaceEditFeedback.textContent = uiText("The save outcome could not be confirmed. Reload the authoritative Brand before assuming whether it was applied.");
     renderCanonicalBrandDetail();
@@ -4606,8 +4656,14 @@ async function submitCanonicalBrandCoreInitialization() {
   try {
     const command = BrandWriteContract.command(canonical, { name: canonical.name, brand_core: submittedCore }, state.workspaceCatalog.activeWorkspaceId);
     command.operation = 'initialize'; command.source = { board_id: comparison.boardId, snapshot: submittedCore };
+    const workspaceId = state.workspaceCatalog.activeWorkspaceId;
+    const currentScope = () => boardBrandCoreComparison === comparison && comparison.initializationController === controller
+      && state.boardLoadGeneration === comparison.boardLoadGeneration && state.user?.email?.trim().toLowerCase() === comparison.userEmail
+      && state.workspaceCatalog.activeWorkspaceId === workspaceId && comparison.brandId === state.boardBrandAssociation.brandId
+      && el.boardBrandCoreComparison?.open;
     const submission = await BrandWriteContract.submit({ fetchImpl: fetch, brandId: comparison.brandId, command,
-      pending: comparison.pendingWrite || (comparison.pendingWrite = {}), current: () => boardBrandCoreComparison === comparison && state.boardLoadGeneration === comparison.boardLoadGeneration && state.user?.email?.trim().toLowerCase() === comparison.userEmail });
+      pending: comparison.pendingWrite || (comparison.pendingWrite = {}), current: currentScope,
+      confirmReview: canonicalBrandReview(canonical, currentScope) });
     const response = submission.response;
     const current = boardBrandCoreComparison;
     const stillCurrent = current === comparison && current.requestId === requestId && current.initializationId === initializationId
@@ -20628,6 +20684,11 @@ globalThis.FunklixWorkspaceSidebarController = workspaceSidebarController;
 homeFoundationController = window.FunklixHomeFoundation?.create({
   host: document.getElementById('home-foundation'), text: uiText,
   brandReader: canonicalBrandReader, acceptedAvatar: window.FunklixBrandProfileSetup.acceptedAvatar,
+  creationEntry: brand => {
+    const saved = pendingBrandProfileData.get(brand.id);
+    const resume = saved?.account === state.user && saved.workspaceId === brand.workspace_id ? saved.creationPhase : undefined;
+    return window.FunklixBrandProfileSetup.creationEntry(brand, resume);
+  },
   context: () => ({ ...brandBoardNavigationContext(), account: state.user, identity: state.workspaceCatalog.identity,
     catalog: state.workspaceCatalog.value, status: state.workspaceCatalog.status,
     generation: state.workspaceCatalog.generation, workspaceId: state.workspaceCatalog.activeWorkspaceId,
@@ -20644,7 +20705,8 @@ homeFoundationController = window.FunklixHomeFoundation?.create({
     } : null }),
   actions: {
     workspace: selectSessionWorkspace, brand: selectSessionBrand,
-    profile: (target, focus) => openRegularBrandProfile(target, focus, true),
+    profile: (target, focus) => openRegularBrandProfile({ ...target, section: target.section || 'Overview' }, focus),
+    creation: (target, focus) => openRegularBrandProfile(target, focus, true),
     brandCreate: origin => workspaceSidebarController?.openBrandCreate(origin),
     learnings: openRegularBrandProfile, responsibilities: openCampaignResponsibilities,
     node: id => {

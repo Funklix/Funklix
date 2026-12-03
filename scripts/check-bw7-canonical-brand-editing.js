@@ -89,9 +89,19 @@ function editor(options = {}) {
     el: { brandWorkspaceDetail: { open: true }, brandWorkspaceEditName: control(''), brandWorkspaceEditCore: control(''), brandWorkspaceEditFeedback: control(''), brandWorkspaceEditOpen: control(''), brandWorkspaceDetailStatus: control('') },
     uiText: value => value, renderCanonicalBrandDetail() {}, renderEphemeralBrandSwitcherSelection() {}, renderBrandCatalog() {},
     reconcileConfirmedBrand(value) { projected.push(clone(value)); },
-    confirm(message) { reviews.push(message); return options.confirm !== false; },
+    document: {},
+    window: { FunklixBrandProfileSetup: { reviewDialog({ preview, current }) {
+      assert(current());
+      reviews.push(preview);
+      return options.confirm !== false;
+    } } },
     async fetch(url, init) {
       assert([`/api/brands/${B}`, `/api/brands/${B}/write-preview`].includes(url), 'editor must never reach Board/Canvas/provider transport');
+      if (init.method === 'GET') {
+        assert.equal(init.cache, 'no-store');
+        requests.push({ url, method: init.method });
+        return { ok: true, status: 200, json: async () => clone(canonical) };
+      }
       const command = JSON.parse(init.body); requests.push({ url, method: init.method, command, headers: init.headers });
       if (options.wait) await options.wait;
       if (options.throwNetwork) throw new Error('Disposable network failure');
@@ -116,7 +126,7 @@ function editor(options = {}) {
   };
   vm.createContext(context);
   vm.runInContext(writeContract, context, { filename: 'brand-write-contract.js' });
-  for (const name of ['canonicalJson', 'isCanonicalBrandDetail', 'canonicalBrandSaveError', 'beginCanonicalBrandEditing', 'submitCanonicalBrandEditing']) vm.runInContext(name === 'isCanonicalBrandDetail' ? source(name).split('\n// No Board snapshot')[0] : source(name), context, { filename: 'app.js#' + name });
+  for (const name of ['canonicalJson', 'isCanonicalBrandDetail', 'canonicalBrandSaveError', 'canonicalBrandReview', 'beginCanonicalBrandEditing', 'submitCanonicalBrandEditing']) vm.runInContext(name === 'isCanonicalBrandDetail' ? source(name).split('\n// No Board snapshot')[0] : source(name), context, { filename: 'app.js#' + name });
   return { context, requests, events, reviews, projected, get canonical() { return clone(canonical); },
     begin() { context.beginCanonicalBrandEditing(); },
     draft(name = 'Renamed', core = { brandCore: 'Edited' }) { context.el.brandWorkspaceEditName.value = name; context.el.brandWorkspaceEditCore.value = JSON.stringify(core); },
@@ -157,7 +167,7 @@ async function check(name, fn) { await fn(); groups++; console.log('PASS ' + nam
   });
   await check('reviewed clear uses preview then protected PUT with exact intent and preserves unrelated knowledge', async () => {
     const f = editor(), old = f.canonical; f.begin(); f.draft('Fixture', { brandCore: '' }); await f.submit();
-    assert.deepEqual(f.requests.map(r => r.method), ['POST', 'PUT']); assert.equal(f.reviews.length, 1); assert(f.reviews[0].includes('Confirmed')); assert.equal(f.events.length, 1); assert.equal(f.canonical.brand_core.brandCore, ''); assert.deepEqual(f.canonical.brand_core.brandDNA, old.brand_core.brandDNA);
+    assert.deepEqual(f.requests.map(r => r.method), ['POST', 'PUT', 'GET']); assert.equal(f.reviews.length, 1); assert.equal(f.reviews[0].changes.find(change => change.path === '/brand_core/brandCore').expected.value, 'Confirmed'); assert.equal(f.events.length, 1); assert.equal(f.canonical.brand_core.brandCore, ''); assert.deepEqual(f.canonical.brand_core.brandDNA, old.brand_core.brandDNA);
   });
   await check('cancelled destructive review sends no mutation and records no history', async () => {
     const f = editor({ confirm: false }), old = f.canonical; f.begin(); f.draft('Fixture', { brandCore: null }); await f.submit(); assert.deepEqual(f.requests.map(r => r.method), ['POST']); assert.deepEqual(f.canonical, old); assert.equal(f.events.length, 0); assert(f.context.canonicalBrandDetail.draft);
