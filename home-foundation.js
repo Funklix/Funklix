@@ -624,8 +624,8 @@
         select.value = model(context()).workspace?.id || '';
         if (sameScope(c, context()) && model(context()).ready) void actions.workspace(id);
       });
+      const management = node('div', 'home-context-actions');
       if (c.catalog.workspaces.length) {
-        const management = node('div', 'home-context-actions');
         management.append(button('Create Workspace', 'workspace-create'));
         nav.append(label, select, management); hero.append(nav);
       }
@@ -653,6 +653,7 @@
       const brandActions = node('div', 'home-context-actions');
       if (m.brand) brandActions.append(placed('Brand Profile', 'profile', m.brand.id, 'header'));
       if (['owner', 'admin'].includes(m.workspace.role)) brandActions.append(placed('Manage Brands', 'brands', '', 'header'));
+      hero.append(brandControls);
       if (avatarStatus === 'ready' && creation && creation.brand.id === m.brand?.id) {
         const entry = node('section', 'home-creation-entry');
         entry.setAttribute('aria-labelledby', 'home-creation-title');
@@ -662,16 +663,14 @@
         const creationContext = node('p', 'home-creation-context');
         creationContext.append(node('span', 'home-creation-brand', creation.brand.name), ' · ',
           node('span', 'home-creation-status', t(creation.status)));
-        info.append(title, creationContext);
-        const description = node('p', 'home-creation-description', t('Discover your brand, shape its DNA and create its Avatar.'));
+        info.append(title, creationContext, node('p', '', t('Discover your brand, shape its DNA and create its Avatar.')));
         const open = button(creation.action, 'brand-creation', m.brand.id);
         open.className = 'fk-btn fk-btn-primary';
-        entry.append(mark, info, description, open);
-        const footer = node('div', 'home-brand-actions');
-        footer.append(entry, brandActions);
-        brandControls.append(footer);
+        entry.append(mark, info, open);
+        const footer = node('div', 'home-context-footer');
+        footer.append(management, entry, brandActions);
+        hero.append(footer);
       } else brandControls.append(brandActions);
-      hero.append(brandControls);
       if (!m.workspace.brands.length && ['owner', 'admin'].includes(m.workspace.role) && actions.brandCreate) {
         const start = button('Start with a website', 'brand-create');
         start.className = 'fk-btn fk-btn-primary';

@@ -485,22 +485,17 @@
   #home-foundation :is(.home-living-resume, .home-avatar-entry) .fk-btn-primary { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
 }
 
-#home-foundation .home-brand-actions {
-  container: brand-actions / inline-size;
+#home-foundation .home-context-footer {
+  grid-column: 2 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 6px 12px;
-}
-#home-foundation .home-brand-actions > .home-context-actions {
-  flex-direction: var(--home-brand-actions-flow, column);
-  align-items: flex-start;
-  gap: 4px 16px;
+  gap: 6px 20px;
 }
 #home-foundation .home-creation-entry {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "mark info action" ". description description";
+  grid-template-areas: "mark info action";
   align-items: center;
   gap: 2px 10px;
   padding: 6px 10px;
@@ -510,7 +505,6 @@
 }
 #home-foundation .home-creation-entry .home-identity { grid-area: mark; width: 36px; height: 36px; border-radius: 10px; }
 #home-foundation .home-creation-info { grid-area: info; min-width: 0; }
-#home-foundation .home-creation-description { grid-area: description; }
 #home-foundation .home-creation-entry h2 { margin: 0; font-size: 1rem; }
 #home-foundation .home-creation-entry p {
   margin: 0;
@@ -529,15 +523,15 @@
   overflow-wrap: anywhere;
 }
 @container (max-width: 900px) {
-  #home-foundation .home-brand-actions {
+  #home-foundation .home-context-footer {
+    grid-column: 1 / -1;
     grid-template-columns: minmax(0, 1fr);
-    --home-brand-actions-flow: row;
   }
 }
-@container brand-actions (max-width: 430px) {
+@container (max-width: 520px) {
   #home-foundation .home-creation-entry {
     grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "mark info" "description description" "action action";
+    grid-template-areas: "mark info" "action action";
     row-gap: 8px;
     padding: 10px;
   }
