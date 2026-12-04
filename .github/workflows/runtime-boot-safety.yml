@@ -474,21 +474,6 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${executablePath}\n`);
           })().catch(error => { console.error(error); process.exitCode = 1; });
           JS
-      - name: Measure BW-49.4 R1 on hosted Chromium
-        if: github.event_name == 'pull_request' && matrix.postgres == '17.6'
-        run: |
-          baseline=07599bfbe86e12ac97060804a81317a3a03245e4
-          failing=03c1186ed487075282e8a855902233f0f4fffba2
-          git fetch --depth=1 origin "$baseline" "$failing"
-          measurement_root=$(mktemp -d)
-          mkdir "$measurement_root/main" "$measurement_root/before"
-          git archive "$baseline" | tar -xf - -C "$measurement_root/main"
-          git archive "$failing" | tar -xf - -C "$measurement_root/before"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$measurement_root/main/node_modules"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$measurement_root/before/node_modules"
-          node scripts/measure-bw49-4-r1-hosted.cjs "$measurement_root/main" "$measurement_root/before"
-          cd "$measurement_root/main"
-          BW22B1_EVIDENCE="$measurement_root/baseline-geometry" node scripts/check-bw36-22b1-living-workspace.js
       - name: Check BW-49.2 Avatar reliability (mocked generation and Blob)
         run: node scripts/check-bw49-2-avatar.js
       - name: Check BW-47.2–47.4 Brand Journey (mocked inference)
