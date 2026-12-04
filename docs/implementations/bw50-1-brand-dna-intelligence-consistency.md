@@ -66,6 +66,7 @@ The review never writes DNA, Avatar, Brand Assets, Founder Story, Learnings or a
 - `CHROMIUM_PATH=/usr/bin/chromium npm run check:bw50.1:browser` uses real application rendering and fictional Brand data. It covers both entry points, 320 px reflow, native Chromium 200% zoom, German dark mode, forced colors, reduced motion, draft edits, keep/defer, mixed eligibility, keyboard activation, preview cancellation, signed commit and readback.
 - `npm run check:bw36.23ar3:postgres` runs the focused DNA review and protected-write fixture as a restricted runtime account against real PostgreSQL. It verifies signed adoption, fingerprints, revisions, accepted evidence, exact replay and snapshot isolation. Runtime Boot Safety runs this check on 17.6 and 18.4.
 - Relevant BW-36, BW-46, BW-47 and BW-49 regressions run through Runtime Boot Safety. Home's first-screen geometry stays covered by the existing BW-36 checks.
+- BW-37.1B previously expected unapproved DNA in the raw advice payload. Its assertion now checks exact permitted canonical and snapshot context and confirms that neither unapproved record reaches the provider. Its authorization, workload budgeting, Learnings and Canvas checks still run.
 
 The focused checks and restricted-runtime write fixture passed locally on PostgreSQL 17.6 and 18.4. The predecessor's Runtime Boot Safety run passed on the base commit. [Base run](https://github.com/Funklix/Funklix/actions/runs/47341594371)
 

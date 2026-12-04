@@ -113,9 +113,14 @@ async function apiChecks() {
   const { fixture } = require('./fixtures/bw36-20-database');
   const f = await fixture();
   try {
-    const core = { positioning: 'Creator controlled workshops', personas: [{ name: 'Independent makers', note: 'Want format choice' }], brandDNA: { primaryArchetype: 'Creator' }, customTiles: [{ moduleType: 'founder_story', moduleData: { draft: { content: 'Unverified revenue claim' }, accepted: { content: 'Origin account' } } }] };
-    await f.pg.query('UPDATE brands SET brand_core=$1::jsonb WHERE id=$2', [JSON.stringify(core), f.BRAND]);
-    await f.pg.query('UPDATE boards SET brand_core_snapshot=$1::jsonb', [JSON.stringify({ positioning: 'Historical partner focus', constraints: 'Awareness only' })]);
+    const core = { positioning: 'Creator controlled workshops', personas: [{ name: 'Independent makers', note: 'Want format choice' }], customTiles: [{ moduleType: 'founder_story', moduleData: { draft: { content: 'Unverified revenue claim' }, accepted: { content: 'Origin account' } } }] };
+    const snapshot = { positioning: 'Historical partner focus', constraints: 'Awareness only' };
+    await f.pg.query('UPDATE brands SET brand_core=$1::jsonb WHERE id=$2', [JSON.stringify({
+      ...core, brandDNA: { primaryArchetype: 'Creator', reasoning: 'Unapproved canonical DNA sentinel' }
+    }), f.BRAND]);
+    await f.pg.query('UPDATE boards SET brand_core_snapshot=$1::jsonb', [JSON.stringify({
+      ...snapshot, brandDNA: { primaryArchetype: 'Sage', userApproved: false, reasoning: 'Unapproved snapshot DNA sentinel' }
+    })]);
     for (const status of ['approved', 'proposed', 'rejected', 'archived']) await f.insert({ status, statement: `Community engagement ${status}` });
     await f.insert({ brand: f.OTHER, statement: 'Community engagement CROSS BRAND SECRET' });
     for (const advice_mode of [undefined, 'general', 'review_strategy', 'explore_ideas', 'find_gaps', 'evaluate_options']) for (const response_language of ['en', 'de']) {
@@ -126,7 +131,8 @@ async function apiChecks() {
       const call = f.calls[0], input = call.input, context = JSON.parse(input[1].content.split('\n').slice(1).join('\n'));
       assert.equal(call.store, false); assert.equal(call.model, 'gpt-4o-mini'); assert(!call.tools);
       assert.deepEqual(plain(context.canonicalBrandCore.value), core);
-      assert.equal(context.boardBrandCore.constraints, 'Awareness only');
+      assert.deepEqual(plain(context.boardBrandCore), snapshot);
+      assert(!JSON.stringify(call).includes('DNA sentinel'));
       assert.deepEqual(plain(context.workingCanvas.nodes), nodes);
       assert.deepEqual(plain(context.evidence.selectedNeighborhood.incoming), ['social', 'landing']);
       assert(!JSON.stringify(call).includes('CROSS BRAND SECRET'));
@@ -157,7 +163,7 @@ async function apiChecks() {
       await f.reset(); const response = await f.invoke({ question: 'Expand the second idea', conversation_history_truncated });
       assert.equal(response.body.context.reference_resolution, 'clarification'); assert.equal(f.calls.length, 0);
     }
-    console.log('PASS BW-37.1B disposable SQL/mocked provider: five modes/default EN/DE, exact raw Core/drafts/conflict/Canvas, approved-only isolation, source roles/history, budget/ACL/clarification and one/zero calls.');
+    console.log('PASS BW-37.1B disposable SQL/mocked provider: five modes/default EN/DE, exact permitted Core/Board/Canvas, approved-only DNA and Learnings isolation, source roles/history, budget/ACL/clarification and one/zero calls.');
   } finally { await f.pg.close(); }
 }
 (async () => { evidenceChecks(); markdownChecks(); await clientChecks(); if (!process.argv.includes('--unit')) await apiChecks(); })().catch(error => { console.error(error); process.exitCode = 1; });
