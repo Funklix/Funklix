@@ -153,7 +153,9 @@ async function browserJourney(runtimeOptions) {
     if (runtimeOptions?.postgresLogo) {
       await key('Brand Assets').click(); await key('file').setInputFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: png });
       await page.waitForFunction(() => !!brandProfileController.state.fileData);
-      await key('Change logo').click(); await page.waitForFunction(() => brandProfileController.state.brand.logo_revision === 2 && !brandProfileController.busy());
+      await key('Change logo').click();
+      await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
+      await page.waitForFunction(() => brandProfileController.state.brand.logo_revision === 2 && !brandProfileController.busy());
       assert.equal(r.objects.size, 2); assert(r.objects.has(r.db.brands[0].logo_object_path)); assert(!r.storageRequests.includes('DELETE'));
       await page.evaluate(() => { const current = canonicalBrandDetail.brand; reconcileConfirmedBrand({ ...current, logo_revision: 1, logo_url: `/api/brands/${current.id}/logo?revision=1` }); });
       assert.equal(await page.evaluate(() => state.workspaceCatalog.value.workspaces[0].brands.find(b => b.id === canonicalBrandDetail.brand.id).logo_revision), 2, 'Stale reconciliation cannot overwrite the new logo');
