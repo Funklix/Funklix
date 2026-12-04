@@ -71,7 +71,7 @@ The focused checks and restricted-runtime write fixture passed locally on Postgr
 
 ### Live evaluation
 
-Use `npm run check:bw50.1 -- --live en` or `npm run check:bw50.1 -- --live de` with the existing `OPENAI_API_KEY` to run a single live request for a fictional Brand. Review the output for brand specificity, use of approved DNA, strategic usefulness, evidence quality, field semantics, language, cross-field consistency, repetition, preservation of strong saved values and restraint with missing evidence. The deterministic and browser suites use fictional provider output. Live model quality is unverified because the task environment did not expose a configured provider key.
+Use `npm run check:bw50.1 -- --live en workshop` or `npm run check:bw50.1 -- --live de cooperative` with the existing `OPENAI_API_KEY` to run a single live request. Both languages support the fictional repair workshop and the member-owned grocery cooperative. The cooperative has an established sourcing rule and limited audience and positioning detail, so it tests preservation and restraint. Review the output for brand specificity, use of approved DNA, strategic usefulness, evidence quality, field semantics, language, cross-field consistency, repetition, preservation of strong saved values and restraint with missing evidence. The deterministic and browser suites use fictional provider output. Live model quality is unverified because the task environment did not expose a configured provider key.
 
 ### Browser evidence
 

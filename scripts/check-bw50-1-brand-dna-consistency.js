@@ -239,17 +239,37 @@ async function sessionIsolation() {
   }
 }
 
-async function live(language) {
-  if (!Object.hasOwn(fixture, language) || !process.env.OPENAI_API_KEY) throw new Error('Live evaluation needs --live en|de and OPENAI_API_KEY. No inference was requested.');
-  const brand = { id: B, workspace_id: W, revision: 1, name: 'Northstar Toolworks', brand_core: core(language) };
+const liveFixtures = {
+  workshop: language => ({ name: 'Northstar Toolworks', brand_core: core(language) }),
+  cooperative: language => ({
+    name: 'Juniper Food Cooperative',
+    brand_core: {
+      brandCore: language === 'de' ? 'Ein mitgliedereigener Lebensmittelladen. Mitglieder bringen Fragen zur Herkunft direkt ins Ladenteam ein.'
+        : 'A member-owned grocery store. Members take questions about where food comes from directly to the shop team.',
+      toneOfVoice: language === 'de' ? ['Einladend', 'Transparent über die Herkunft'] : ['Welcoming', 'Transparent about sourcing'],
+      contentGuidelines: language === 'de' ? ['Nenne den Hof nur, wenn er auf der Lieferliste bestätigt ist.']
+        : ['Name the farm only when it is confirmed on the delivery list.'],
+      brandDNA: { userApproved: true, primaryArchetype: 'Everyman',
+        recommendedVoice: language === 'de' ? 'Sprich Mitglieder nachbarschaftlich an und benenne offen, was noch unklar ist.'
+          : 'Speak to members as neighbours and say openly when something remains uncertain.' }
+    }
+  })
+};
+
+async function live(language, scenario) {
+  if (!Object.hasOwn(fixture, language) || !Object.hasOwn(liveFixtures, scenario) || !process.env.OPENAI_API_KEY) {
+    throw new Error('Live evaluation needs --live en|de [workshop|cooperative] and OPENAI_API_KEY. No inference was requested.');
+  }
+  const brand = { id: B, workspace_id: W, revision: 1, ...liveFixtures[scenario](language) };
   const draft = await enrich(brand, body(language, 1));
   console.log('Live output for human evaluation of specificity, usefulness, language, grounding, cross-field consistency and restraint.');
   for (const [field, finding] of Object.entries(draft.fields)) console.log(JSON.stringify({ field, ...finding }));
 }
 
 if (require.main === module) {
-  const [mode, language, ...extra] = process.argv.slice(2);
-  const run = !mode ? deterministic : mode === '--live' && !extra.length ? () => live(language) : () => { throw new Error('Use no arguments or --live en|de.'); };
+  const [mode, language, scenario = 'workshop', ...extra] = process.argv.slice(2);
+  const run = !mode ? deterministic : mode === '--live' && !extra.length ? () => live(language, scenario)
+    : () => { throw new Error('Use no arguments or --live en|de [workshop|cooperative].'); };
   Promise.resolve().then(run).catch(error => { console.error(error); process.exitCode = 1; });
 }
 
