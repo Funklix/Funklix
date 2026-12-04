@@ -279,7 +279,7 @@
     let alive = true, flight = null;
     const pendingWrite = {};
     let pendingLogo = null;
-    let brainDraft = null, enrichmentController = null, discoveryLoad = null, avatarController = null;
+    let brainDraft = null, enrichmentController = null, consistencyController = null, discoveryLoad = null, avatarController = null;
     const enrichmentTiles = new WeakMap();
     const initialStep = BUILDER.find(([id]) => id === options.initialBuilder);
     const state = {
@@ -295,6 +295,7 @@
       discoveryDraft: options.pendingData?.discoveryDraft === true, revisionConflict: false,
       research: clone(options.pendingData?.research || null), researchEntry: options.pendingData?.creationInput ? clone(options.pendingData.creationInput) : { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
       enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
+      consistency: null,
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
       dnaDraftRevision: options.pendingData?.dnaDraftRevision, avatarDraftRevision: options.pendingData?.avatarDraftRevision,
@@ -427,8 +428,8 @@
       if (operation === 'domain_fill') for (const change of command.changes) change.action = 'fill_empty';
       const canWrite = () => current() && !state.readOnly;
       const result = await writes.submit({ fetchImpl, brandId: previous.id, command, pending: pendingWrite, current: canWrite,
-        discoveryId: (atomicEvidence || review?.identity) && state.discovery?.revision === previous.revision && !state.discovery.stale ? state.discovery.id : null,
-        requireReview: !!review?.personality || !!review?.section || !!review?.identity || atomicEvidence && state.creationPhase !== null,
+        discoveryId: !review?.consistency && (atomicEvidence || review?.identity) && state.discovery?.revision === previous.revision && !state.discovery.stale ? state.discovery.id : null,
+        requireReview: !!review?.consistency || !!review?.personality || !!review?.section || !!review?.identity || atomicEvidence && state.creationPhase !== null,
         confirmReview: (review?.identity || review?.decisions) && options.confirmEnrichmentReview
           ? (_, preview, submitted) => options.confirmEnrichmentReview(preview, { ...review, previous, command: submitted })
           : options.confirmReview || (options.reviewWrite && ((_, preview, submitted) =>
@@ -818,9 +819,9 @@
       if (value !== undefined) (state.enrichmentEdits ||= {})[key] = clone(value);
       return valid;
     }
-    function createEnrichmentTile(type) {
-      let tiles=enrichmentTiles.get(state.enrichment);
-      if(!tiles){tiles=new Map();enrichmentTiles.set(state.enrichment,tiles);}
+    function createEnrichmentTile(type, draft = state.enrichment) {
+      let tiles=enrichmentTiles.get(draft);
+      if(!tiles){tiles=new Map();enrichmentTiles.set(draft,tiles);}
       if(!tiles.has(type))tiles.set(type,options.createTile?.(type));
       const tile=tiles.get(type);return tile?clone(tile):undefined;
     }
@@ -828,6 +829,93 @@
       return enrichment.plan(state.brand.brand_core,state.enrichment,{revision:state.brand.revision,
         authorized:current()&&!state.readOnly&&state.brand.access?.canEditCanonicalBrand===true&&['owner','admin','editor'].includes(state.brand.access?.role),
         dirty:contentDirty(),edits:state.enrichmentEdits,errors:state.enrichmentEditErrors,createTile:createEnrichmentTile,targetFields:enrichment.sections[section]});
+    }
+    const consistencyPending = 'Reviewing brand consistency…';
+    const consistencyFailure = 'Brand consistency could not be reviewed. Try again when ready.';
+    function consistencyBase() {
+      const { id, revision, brand_core } = state.brand;
+      return stable([id, captured.workspaceId, revision, brand_core]);
+    }
+    function consistencyIsCurrent() {
+      return !!state.consistency && current() && !state.revisionConflict && state.consistency.base === consistencyBase();
+    }
+    function reviewConsistency() {
+      return run(consistencyPending, async () => {
+        if (state.brand.brand_core.brandDNA?.userApproved !== true || contentDirty() || state.revisionConflict) {
+          state.message = state.revisionConflict ? REVISION_CONFLICT : 'Save your Brand Profile and approve Brand DNA before reviewing consistency.';
+          return false;
+        }
+        const base = consistencyBase();
+        const { id: brandId, revision } = state.brand;
+        const { workspaceId } = captured;
+        const language = options.language?.() || 'en';
+        const controller = new AbortController();
+        consistencyController = controller;
+        let result;
+        try {
+          result = await jsonRequest('/api/enrich-brand-profile', 'POST', {
+            action: 'draft', intent: enrichment.consistencyIntent, brandId, workspaceId, revision, language
+          }, controller.signal);
+        } catch { /* Present a localized failure below if the review is still current. */ }
+        finally { consistencyController = null; }
+        if (!current() || state.readOnly) return false;
+        if (controller.signal.aborted) { state.message = 'Consistency review canceled.'; return false; }
+        if (!result?.response.ok) {
+          state.message = result ? errorText(result.response, consistencyFailure, result.payload) : consistencyFailure;
+          return false;
+        }
+        const draft = result.payload;
+        const valid = base === consistencyBase() && draft?.version === enrichment.VERSION && draft.intent === enrichment.consistencyIntent
+          && draft.brandId === brandId && draft.workspaceId === workspaceId && draft.revision === revision && draft.language === language
+          && draft.origin === 'approved_brand_dna' && /^[a-f0-9]{64}$/.test(draft.dnaFingerprint || '') && /^[a-f0-9]{64}$/.test(draft.originId || '')
+          && object(draft.fields) && Object.keys(draft.fields).length === enrichment.consistencyFields.length
+          && enrichment.consistencyFields.every(key => {
+            const field = draft.fields[key];
+            if (!field || field.dnaFingerprint !== draft.dnaFingerprint || !enrichment.consistencyKinds.includes(field.finding)
+              || typeof field.explanation !== 'string' || typeof field.limitation !== 'string'
+              || !writes.equal(field.originalValue, enrichmentValue(key))
+              || !Array.isArray(field.evidence) || !field.evidence.every(evidence => evidence && typeof evidence.excerpt === 'string'
+                && ['approved_brand_dna', 'authorized_canonical_brand'].includes(evidence.origin) && !evidence.url)) return false;
+            try {
+              return field.originId === draft.originId && (['potential_tension', 'opportunity'].includes(field.finding)
+                ? enrichment.isSuggestion(field) && enrichment.valid(key, field.value) : field.value === null && !enrichment.isSuggestion(field));
+            } catch { return false; }
+          });
+        if (!valid) { state.message = consistencyFailure; return false; }
+        state.consistency = { base, enrichment: draft, enrichmentEdits: {}, enrichmentEditErrors: {},
+          decisions: {}, savedValues: {}, selection: new Set() };
+        state.message = 'Your brand, in sync 🧬';
+        return true;
+      });
+    }
+    function enrichmentValue(key) {
+      try { return enrichment.target(state.brand.brand_core, key) ?? null; } catch { return null; }
+    }
+    function consistencyPlan() {
+      const review = state.consistency;
+      return enrichment.plan(state.brand.brand_core, review.enrichment,{
+        revision: state.brand.revision, authorized: !state.readOnly && consistencyIsCurrent(),
+        dirty: contentDirty(), edits: review.enrichmentEdits, errors: review.enrichmentEditErrors,
+        createTile: type => createEnrichmentTile(type, review.enrichment),
+        targetFields: enrichment.consistencyFields.filter(key => !review.decisions[key] && enrichment.isSuggestion(review.enrichment.fields[key]))
+      });
+    }
+    function decideConsistency(key, decision) {
+      if (!consistencyIsCurrent() || state.readOnly || state.pending) return;
+      const review = state.consistency;
+      if (!enrichment.isSuggestion(review.enrichment.fields[key])) return;
+      if (decision) review.decisions[key] = decision;
+      else delete review.decisions[key];
+      review.selection.delete(key);
+      changed();
+    }
+    function saveConsistency(keys) {
+      if (!consistencyIsCurrent()) return Promise.resolve(false);
+      const plan = consistencyPlan();
+      const eligible = keys.filter(key => plan.accepted.includes(key));
+      const excluded = plan.excluded.filter(({ key }) => keys.includes(key));
+      if (!eligible.length) return Promise.resolve(false);
+      return saveEnrichment(eligible.map(key => ({ key, decision: 'accepted' })), undefined, { plan, excluded });
     }
     function decideEnrichment(key, decision) { return saveEnrichment([{key,decision}]); }
     function acceptAllEnrichment() { return saveEnrichment(null); }
@@ -842,25 +930,28 @@
       state.enrichmentEditErrors = {};
       state.questions = null;
     }
-    function saveEnrichment(decisions, section) {
+    function saveEnrichment(decisions, section, consistency) {
       return run('Saving enrichment decision…', async () => {
-        const draft = state.enrichment;
+        const review = consistency ? state.consistency : state;
+        const draft = review.enrichment;
+        if (consistency && !consistencyIsCurrent()) { state.message = 'This proposal is stale. Reload and generate again.'; return false; }
         if (!draft || draft.revision !== state.brand.revision) { state.message = 'This proposal is stale. Reload and generate again.'; return false; }
         if (contentDirty()) { state.message = 'Save your profile edits before deciding on suggestions.'; return false; }
-        const previous = state.brand, plan=enrichmentPlan(section);
+        const previous = state.brand, plan=consistency?.plan || enrichmentPlan(section);
         let core=previous.brand_core;
         const selected=decisions || plan.accepted.map(key=>({key,decision:'accepted'}));
         if (!selected.length) { state.message='No eligible suggestions. Review the items needing attention.'; return false; }
         if (!decisions) core=plan.core;
         for (const {key,decision} of decisions || []) {
           if (decision==='accepted'&&!plan.accepted.includes(key)) { state.message=plan.excluded.find(item=>item.key===key)?.reason || 'Enter a valid suggested value.'; return false; }
-          const value=Object.hasOwn(state.enrichmentEdits || {},key)?state.enrichmentEdits[key]:draft.fields[key]?.value;
-          core=enrichment.adopt(core,draft,key,decision,value,createEnrichmentTile);
+          const value=Object.hasOwn(review.enrichmentEdits || {},key)?review.enrichmentEdits[key]:draft.fields[key]?.value;
+          core=enrichment.adopt(core,draft,key,decision,value,type => createEnrichmentTile(type,draft));
         }
         let result;
         try {
           result = await canonicalMutation(previous,{name:previous.name,brand_core:core},'profile_edit',true,
-            {section,keys:selected.map(item=>item.key),decisions:selected,excluded:section ? plan.excluded : plan.excluded.filter(({key})=>enrichment.isReviewItem(draft.fields[key]))});
+            {section,consistency:!!consistency,keys:selected.map(item=>item.key),decisions:selected,
+              excluded:consistency ? consistency.excluded : section ? plan.excluded : plan.excluded.filter(({key})=>enrichment.isReviewItem(draft.fields[key]))});
         } catch (error) {
           if (error.message !== 'REVIEW_CANCELLED') throw error;
           state.message = 'Review canceled. Your drafts are retained.';
@@ -872,7 +963,16 @@
           state.syncRequired=true;state.message='Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.';return false;
         }
         state.brand=confirmed;state.core=editableCore(confirmed.brand_core);baseline=draftSignature();
-        // Only this confirmed own mutation can carry the remaining proposals forward.
+        if (consistency) {
+          for (const {key} of selected) {
+            review.decisions[key] = 'accepted';
+            review.savedValues[key] = enrichmentValue(key);
+          }
+          review.selection.clear();
+          try { await onSave(confirmed); } catch { state.reconciliationWarning=true; }
+          state.message='Brand Profile saved';return true;
+        }
+        // Only this confirmed own mutation can carry the remaining enrichment proposals forward.
         draft.revision=confirmed.revision;
         if (state.discovery?.revision === previous.revision && !state.discovery.stale &&
           selected.some(({ key }) => draft.fields[key]?.originId === state.discovery.originId)) state.discovery.revision = confirmed.revision;
@@ -1239,7 +1339,7 @@
     function discard() {
       brainDraft = null;
       state.name = state.brand.name; state.core = editableCore(state.brand.brand_core); state.website = state.core.brandAssets?.domain || state.core.website || '';
-      baseline = draftSignature(); clearEnrichment(); state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.dirty = false; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.dnaPreflight = null;
+      baseline = draftSignature(); clearEnrichment(); state.consistency = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.dirty = false; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.dnaPreflight = null;
     }
     function refreshContext() {
       const live = getContext();
@@ -1248,9 +1348,11 @@
       return true;
     }
     return { state, current, discover, loadDiscovery, cancelDiscovery, changeDiscovery, approveIdentity, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
+      reviewConsistency, consistencyPlan, consistencyIsCurrent, decideConsistency, saveConsistency,
+      cancelConsistency() { consistencyController?.abort(); },
       discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
       generateAvatar, acceptAvatar: () => acceptPersonality('avatar'), contentDirty,
-      subscribe(fn) { notify = fn; }, invalidate() { alive = false; avatarController?.abort(); discoveryLoad?.abort(); enrichmentController?.abort(); state.discovery = null; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
+      subscribe(fn) { notify = fn; }, invalidate() { alive = false; avatarController?.abort(); discoveryLoad?.abort(); enrichmentController?.abort(); consistencyController?.abort(); state.consistency = null; state.discovery = null; brainDraft = null; state.questions = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.researchEntry = { domain: '', description: '', founderUrl: '' }; state.enrichment = null; state.enrichmentEdits = {}; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.core = {}; state.website = ''; state.name = ''; },
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
 
@@ -1602,7 +1704,7 @@
       node('summary',t(label),details);
       for(const e of field.evidence) {
         const quote=node('blockquote',e.excerpt,details);
-        node('p',t({explicit_user_input:'Based on your description',authorized_canonical_brand:'Saved value',accepted_field_evidence:'Previously reviewed evidence'}[e.origin] || (e.url?'Website evidence':'User-provided information')),quote);
+        node('p',t({explicit_user_input:'Based on your description',approved_brand_dna:'Approved Brand DNA',authorized_canonical_brand:'Saved value',accepted_field_evidence:'Previously reviewed evidence'}[e.origin] || (e.url?'Website evidence':'User-provided information')),quote);
         if(e.url) { const url=enrichment.url(e.url);if(url){const link=node('a',url,quote);link.href=url;link.target='_blank';link.rel='noopener noreferrer';} }
       }
     }
@@ -2539,6 +2641,137 @@
       }
       if (!grid.childElementCount) grid.remove();
     }
+    function renderConsistency(parent) {
+      if (s.readOnly || s.brand.brand_core.brandDNA?.userApproved !== true) return;
+      const card = node('section', '', parent);
+      card.className = 'creation-card profile-consistency';
+      node('h4', t('Put your Brand DNA to work ✨'), card);
+      node('p', t("Explore how your brand's personality can shape its voice, values and messaging."), card);
+      const review = s.consistency;
+      const start = button(review ? 'Run a fresh consistency review' : 'Review brand consistency ✨', card,
+        () => { void session.reviewConsistency(); }, 'review-brand-consistency');
+      start.disabled ||= s.revisionConflict || s.syncRequired;
+      start.className = review ? 'creation-secondary' : 'fk-btn fk-btn-primary';
+      if (s.pending === 'Reviewing brand consistency…') {
+        const cancel = button('Cancel consistency review', card, () => session.cancelConsistency(), 'cancel-brand-consistency');
+        cancel.disabled = false;
+        if (doc.activeElement === doc.body) queueMicrotask(() => { if (cancel.isConnected && doc.activeElement === doc.body) cancel.focus(); });
+      }
+      if (!review) return;
+
+      node('h4', t('Your brand, in sync 🧬'), card);
+      node('p', t('Explore opportunities to make your communication more consistent with your brand personality.'), card);
+      const stale = !session.consistencyIsCurrent();
+      if (stale) node('p', t('This review uses an earlier Brand Profile. Run a fresh review to apply more suggestions.'), card);
+      const categories = [
+        ['Already aligned', ['aligned', 'no_improvement']],
+        ['Suggestions to review', ['opportunity', 'potential_tension']],
+        ['Needs more information', ['insufficient_evidence']]
+      ];
+      const fields = review.enrichment.fields;
+      const accepts = new Map(), selections = new Map(), exclusions = new Map();
+      const actions = node('div', '', card);
+      actions.className = 'profile-review-actions';
+      const bulk = button('Review selected suggestions', actions, () => {
+        void session.saveConsistency([...review.selection]);
+      }, 'review-selected-consistency');
+      bulk.className = 'fk-btn fk-btn-primary';
+      const updateEligibility = () => {
+        const plan = session.consistencyPlan();
+        const ready = key => plan.accepted.includes(key);
+        const count = [...review.selection].filter(ready).length;
+        bulk.disabled = !!s.pending || !count;
+        bulk.textContent = t('Review selected suggestions') + ' (' + count + ')';
+        for (const [key, accept] of accepts) {
+          accept.disabled = !!s.pending || !ready(key);
+          const reason = plan.excluded.find(entry => entry.key === key)?.reason;
+          exclusions.get(key).textContent = reason && !stale ? t(reason) : '';
+          selections.get(key).disabled = !!s.pending || stale;
+        }
+      };
+      for (const [label, kinds] of categories) {
+        const entries = Object.entries(fields).filter(([, field]) => kinds.includes(field.finding));
+        if (!entries.length) continue;
+        const group = node('section', '', card);
+        node('h5', t(label) + ' (' + entries.length + ')', group);
+        for (const [key, field] of entries) {
+          const item = node('article', '', group);
+          item.className = 'profile-proposal';
+          item.dataset.consistencyField = key;
+          node('h6', enrichmentLabel(key), item);
+          const decision = review.decisions[key];
+          const kind = { aligned: 'Already aligned', no_improvement: 'Keep your saved value', potential_tension: 'Potential tension',
+            opportunity: 'Opportunity', insufficient_evidence: 'Needs more information' }[field.finding];
+          node('p', t({ accepted: 'Brand Profile saved', rejected: 'Existing value kept', postponed: 'Deferred' }[decision] || kind), item).className = 'profile-suggestion-kind';
+          if (decision === 'accepted') {
+            node('strong', t('Saved value'), item);
+            readable(review.savedValues[key], item);
+            sourceDetails(field, item, 'consistency:'+key, 'View DNA and Profile evidence');
+            continue;
+          }
+          if (field.explanation) node('p', field.explanation, item);
+          if (field.limitation) node('p', field.limitation, item);
+          else if (field.qualityIssues?.includes('duplicate_suggestion')) node('p', t('Another suggestion already covers this wording.'), item);
+          else if (field.finding === 'insufficient_evidence') node('p', t('The available context does not support a change for this field.'), item);
+          sourceDetails(field, item, 'consistency:'+key, 'View DNA and Profile evidence');
+          if (!enrichment.isSuggestion(field)) {
+            if (meaningful(field.originalValue)) readable(field.originalValue, item);
+            continue;
+          }
+          const comparison = node('div', '', item);
+          comparison.className = 'profile-proposal-comparison';
+          const before = node('div', '', comparison);
+          node('strong', t('Saved value'), before);
+          if (meaningful(field.originalValue)) readable(field.originalValue, before);
+          else node('p', t('Empty'), before);
+          const after = node('div', '', comparison);
+          const proposed = () => {
+            after.replaceChildren();
+            node('strong', t('Suggested value'), after);
+            readable(review.enrichmentEdits[key] ?? field.value, after);
+          };
+          proposed();
+          if (stale) continue;
+          if (decision) {
+            button('Reconsider suggestion', item, () => session.decideConsistency(key, null), 'reconsider-consistency-'+key);
+            continue;
+          }
+          const edit = node('details', '', item);
+          edit.dataset.disclosure = 'consistency-edit:'+key;
+          node('summary', t('Edit suggestion'), edit);
+          proposalEditor(key, clone(review.enrichmentEdits[key] ?? field.value), edit, value => {
+            review.enrichmentEdits[key] = value;
+            review.enrichmentEditErrors[key] = !enrichment.valid(key, value);
+            proposed(); updateEligibility();
+          });
+          const feedback = node('p', '', item);
+          feedback.className = 'profile-proposal-exclusion';
+          feedback.setAttribute('role', 'status');
+          exclusions.set(key, feedback);
+          const itemActions = node('div', '', item);
+          itemActions.className = 'profile-review-actions';
+          const select = node('label', '', itemActions);
+          const checkbox = node('input', '', select);
+          checkbox.type = 'checkbox';
+          checkbox.dataset.profileKey = 'select-consistency-'+key;
+          checkbox.checked = review.selection.has(key);
+          node('span', t('Include in batch') + ' · ' + enrichmentLabel(key), select);
+          checkbox.addEventListener('change', () => {
+            if (checkbox.checked) review.selection.add(key);
+            else review.selection.delete(key);
+            updateEligibility();
+          });
+          selections.set(key, checkbox);
+          accepts.set(key, button('Accept suggestion', itemActions,
+            () => { void session.saveConsistency([key]); }, 'accept-consistency-'+key));
+          button('Keep existing', itemActions, () => session.decideConsistency(key, 'rejected'), 'keep-consistency-'+key);
+          button('Complete later', itemActions, () => session.decideConsistency(key, 'postponed'), 'later-consistency-'+key);
+        }
+      }
+      updateEligibility();
+      actions.hidden = !accepts.size;
+    }
+
     function renderJourneyDna(section, model) {
       const inCreation = s.creationPhase === 2;
       const { dna } = model;
@@ -2558,6 +2791,7 @@
         }
       }
       renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved', inCreation);
+      renderConsistency(section);
       if (s.personalityErrors.dna && s.personalityErrors.dna !== s.message && !progress.stale) node('p', t(s.personalityErrors.dna), section);
       const inputs = node('section', '', section); inputs.className = 'profile-personality-inputs';
       if (inCreation) inputs.classList.add('creation-card');
@@ -3142,7 +3376,12 @@
       if (phase === 2 || phase === 3) {
         const nextLabel = phase === 2 ? 'Continue to Brand Avatar' : 'Continue to your workspace';
         const approved = phase === 2 ? avatarCanGenerate(model.dna) && !s.dnaDraft : model.avatar && !s.avatarDraft;
-        button(nextLabel, footer, () => goToCreation(phase + 1), 'creation-next').className = approved ? 'fk-btn fk-btn-primary' : 'creation-secondary';
+        const next = button(nextLabel, footer, () => {
+          if (phase === 2 && s.pending === 'Reviewing brand consistency…') session.cancelConsistency();
+          goToCreation(phase + 1);
+        }, 'creation-next');
+        if (phase === 2 && s.pending === 'Reviewing brand consistency…') next.disabled = false;
+        next.className = approved ? 'fk-btn fk-btn-primary' : 'creation-secondary';
       }
       if (!s.readOnly && (s.syncRequired || s.revisionConflict)) button('Reload latest Brand', footer, () => { void session.reload(); });
       for (const disclosure of container.querySelectorAll('details[data-disclosure]')) {
@@ -3408,6 +3647,7 @@
       } else if (s.section === 1) {
         const dna = s.dnaDraft || s.core.brandDNA || {};
         renderDnaResult(section, s.dnaDraft || model.dna, s.dnaDraft ? 'draft' : model.chapters.brand_dna.approved ? 'approved' : 'saved');
+        renderConsistency(section);
         renderDnaFields(dna, section);
         for (const [key, label] of [['personality', 'Brand personality'], ['positioning', 'Positioning'], ['audiences', 'Audience']]) if (meaningful(s.core[key])) { node('h4', t(label), section); readable(s.core[key], section); }
         fields('Foundation', section);

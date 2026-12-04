@@ -130,6 +130,9 @@ let groups=0;async function check(name,fn){await fn();console.log('PASS '+name);
   await check('BW-46.6 bulk review: one protected write/revision/history/readback and cancellation without mutation',async()=>{
     await require('./fixtures/bw46-6-postgres')({db,root,brandId:B,workspaceId:W,email,boardId:board});
   });
+  await check('BW-50.1 grounded DNA review and signed adoption on restricted PostgreSQL', async () => {
+    await require('./fixtures/bw50-1-consistency-postgres')({ db, root, email, workspaceId: W, boardId: board });
+  });
   await check('actual Learning governance authorizes with definer row lock and immutable events',async()=>{
    const learning=require('../api/_brand-learnings');const proposed=await learning.operate({db,user,brandId:B,input:learning.inputRequest({statement:'A bounded runtime observation',expected_brand_revision:String((await db.query('SELECT revision FROM brands WHERE id=$1',[B])).rows[0].revision)},true)});
    assert.equal(proposed.learning.status,'proposed');
