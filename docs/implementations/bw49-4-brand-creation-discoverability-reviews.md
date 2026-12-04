@@ -51,6 +51,35 @@ The workflow was replayed against disposable PostgreSQL 17.6 and 18.4 services u
 
 The same BW-43 assertion fails on unchanged `main` at `07599bf`. The standalone BW-43 and BW-49.4 native Chromium 200% zoom checks pass. Both initial hosted jobs passed BW-43 and BW-49.4 with Playwright Chromium, then stopped at a BW-42 fixture that still expected a browser confirmation. That fixture now confirms in the dialog and passes locally.
 
+## BW-49.4 R1 Home geometry
+
+BW-36.22B1 limits the bottom of Quick Actions to 901 px at 1600 × 900. On the original BW-49.4 branch, the Brand Creation card and its margin added 148.72 px above Continue. The left column then set the height of the desktop grid row and stretched the Avatar stage. The Home header and Continue panel kept their baseline heights. The same fixture on unchanged `main` passed the full geometry matrix.
+
+The card now shares the existing action row beneath the Workspace and Selected Brand dropdowns. The row spans both columns, so German text and the action can wrap without crowding the card into a single selector column. At narrow widths the row and its controls stack. Logo, Brand identity, phase, explanatory copy and Start, Continue, Explore and View actions remain visible. Living Workspace, the Avatar stage, and Quick Actions retain their layout rules. The review dialog and protected-write code are unchanged by R1.
+
+On hosted Chromium `159.0.8154.6`, the unchanged fixture put Quick Actions at 834.22 px on main (`07599bf`) and 935.20 px on the failing head (`03c1186`). The 1440 × 900 German Dark Mode case with the sidebar expanded measured 811.78 px on main and 998.56 px on the failing head. The measurement run for layout commit `25d9b96` includes the same baseline, failing head and R1 on the hosted browser. [Hosted measurements](https://github.com/Funklix/Funklix/actions/runs/47232204688/job/144701944084)
+
+The table compares all three revisions on the same local Chromium build, `151.0.7922.173`.
+
+| 1600 × 900, English, Light, collapsed sidebar | Main | Failing head | R1 |
+| --- | ---: | ---: | ---: |
+| Brand Creation card height | Absent | 117.69 px | 72.28 px |
+| Home header height | 137.00 px | 137.00 px | 165.28 px |
+| Living Workspace height | 673.45 px | 747.47 px | 673.45 px |
+| Avatar stage height | 505.53 px | 579.55 px | 505.53 px |
+| Continue top | 288.48 px | 418.17 px | 316.77 px |
+| Continue height | 187.67 px | 187.67 px | 187.67 px |
+| Quick Actions top | 686.53 px | 760.55 px | 714.81 px |
+| Quick Actions bottom | 810.45 px | 884.47 px | 838.73 px |
+| Home vertical scroll extent | 3061.00 px | 3135.00 px | 3089.00 px |
+| Document scroll width | 1600.00 px | 1600.00 px | 1600.00 px |
+
+In the local 1440 × 900 German Dark Mode case, Quick Actions ended at 800.86 px on main, 968.61 px on the failing head and 829.14 px with R1.
+
+The unchanged BW-36.22B1 test covers all 15 groups and the nine-case geometry matrix, including 320 px and 375 px mobile layouts, Light, Dark and system theme, English and German, and both sidebar states. The BW-49.4 focused browser suite covers native 200% zoom, scoped entry, zero inference on navigation, and signed Avatar review, cancellation, conflict and readback. Related Home, Profile navigation, protection and BW-47/BW-49 regressions were rerun. Runtime Boot Safety runs against PostgreSQL 17.6 and 18.4 on [PR #876](https://github.com/Funklix/Funklix/pull/876/checks).
+
+The original screenshots below record the BW-49.4 placement. The hosted BW-49.4 screenshot artifacts show the updated action row.
+
 ## Real application screenshots
 
 The captures use the running application with fictional Brands, fixture portraits and the existing logo storage adapter.
