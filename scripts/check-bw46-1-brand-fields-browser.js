@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 // Actual forms -> protected HTTP handlers -> disposable SQL adapter -> reload.
 // SQL authorization/history is separately exercised by the PostgreSQL suites.
 const assert=require('node:assert/strict'),fs=require('node:fs');
@@ -50,7 +50,7 @@ async function checkControllerCompatibility(){
   // A conflicting website proposal has acceptance controls but no value editor.
   assert.equal(await key('proposal-personas').count(),1);
   assert.equal(await p.locator('.profile-proposal textarea,.profile-proposal input').count(),0);
-  await key('proposal-personas').click();await p.waitForFunction(()=>!brandProfileController.busy());
+  await key('proposal-personas').click();await finishBrandProfileSave(p);
   assert.equal(f.r.db.brands[0].brand_core.personas[0].name,'Local audience');
   const controls=[
    ['Overview','Brand name','/name','Northstar Edited'],['Overview','Website','/brand_core/brandAssets/domain','https://northstar.example/edited'],
@@ -64,7 +64,7 @@ async function checkControllerCompatibility(){
   ];
   const get=(brand,path)=>path.split('/').slice(1).reduce((v,k)=>k==='customTiles'?v[k]:Array.isArray(v)&&!/^\d+$/.test(k)?v.find(t=>t.moduleType===k):v?.[k],brand);
   async function saveReload(){
-   await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+   await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
    assert.equal(await p.evaluate(()=>brandProfileController.state.dirty),false,await p.evaluate(()=>brandProfileController.state.message));
    await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
   }
@@ -79,7 +79,7 @@ async function checkControllerCompatibility(){
   assert.deepEqual(f.r.db.brands[0].brand_core.customTiles.find(t=>t.moduleType==='founder_story').moduleData,original.brand_core.customTiles.find(t=>t.moduleType==='founder_story').moduleData);
   // Clearing required name is rejected visibly; all other ordinary guided fields
   // use their existing contract, including scalar archetype corrections.
-  await key('Overview').click();await key('Brand name').fill('');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+  await key('Overview').click();await key('Brand name').fill('');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
   assert.match(await p.evaluate(()=>brandProfileController.state.message),/Brand name between/);await key('Brand name').fill('Northstar Edited');
   for(const [section,id,path] of controls){if(path==='/name')continue;await key(section).click();await key(id).fill('');}
   await saveReload();
@@ -113,6 +113,7 @@ async function checkControllerCompatibility(){
   async function advancedSave(core){
    await key('Advanced options').click();await p.locator('#brand-workspace-edit-open').click();await p.locator('#brand-workspace-edit-core').waitFor({state:'visible'});
    await p.locator('#brand-workspace-edit-core').fill(JSON.stringify(core));await p.locator('#brand-workspace-edit-save').click();
+   await finishBrandProfileSave(p);
    await p.waitForFunction(()=>canonicalBrandDetail.status==='ready');
    await p.getByRole('button',{name:'Back to Brand Profile',exact:true}).click();await p.waitForFunction(()=>brandProfileController&&!brandProfileController.busy());
    await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());

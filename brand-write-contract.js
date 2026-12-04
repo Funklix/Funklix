@@ -90,7 +90,7 @@
       || object(c.expected.value) || /(?:approved|status|type|image|url|asset|logo)/i.test(c.path);
   }
   // The pending holder belongs to one captured account/Brand/Workspace session.
-  async function submit({ fetchImpl, brandId, command, pending, current = () => true, requireReview = false, discoveryId, confirmReview = globalThis.confirm?.bind(globalThis) }) {
+  async function submit({ fetchImpl, brandId, command, pending, current = () => true, requireReview = false, discoveryId, confirmReview }) {
     const signature = stable(command);
     if (pending?.command && stable({ ...pending.command, mutation_id: command.mutation_id }) === signature) command = pending.command;
     else if (pending) { pending.command = command; pending.token = null; }
@@ -100,19 +100,21 @@
       if (!current()) throw new Error('CONTEXT_CHANGED');
       const preview = await response.json();
       if (!response.ok) return { response, payload: preview };
-      const details = preview.changes.map(c => c.path + '\n' + JSON.stringify(c.expected) + '\n→ ' + (c.action === 'remove' ? '(remove)' : JSON.stringify(c.value))).join('\n\n');
-      if (!confirmReview || !await confirmReview('Review these Brand changes:\n\n' + details, preview)) throw new Error('REVIEW_CANCELLED');
+      if (!current()) fail('CONTEXT_CHANGED');
+      if ((preview?.contract !== undefined && preview.contract !== CONTRACT) || !equal(preview?.changes, command.changes)
+        || typeof preview?.review_token !== 'string' || !preview.review_token.trim()) fail('INVALID_REVIEW_PREVIEW');
+      if (!confirmReview || !await confirmReview('Review these Brand changes', preview, command)) fail('REVIEW_CANCELLED');
       if (!current()) throw new Error('CONTEXT_CHANGED');
       token = preview.review_token; if (pending) pending.token = token;
     }
     if (!current()) throw new Error('CONTEXT_CHANGED');
     const response = await fetchImpl(`/api/brands/${brandId}`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Brand-Review': token } : {}), ...(discoveryId ? { 'X-Brand-Discovery': discoveryId } : {}) }, body: JSON.stringify(command) });
     const payload = await response.json().catch(() => null);
-    if (!response.ok && payload?.code === 'INVALID_REVIEW' && pending) pending.token = null;
+    if (!response.ok && pending && (response.status === 409 || payload?.code === 'INVALID_REVIEW')) pending.token = null;
     if (response.ok && pending) { pending.command = null; pending.token = null; }
     return { response, payload };
   }
-  async function submitLogo({fetchImpl,brandId,input,discoveryId,current=()=>true,confirmReview=globalThis.confirm?.bind(globalThis)}) {
+  async function submitLogo({fetchImpl,brandId,input,discoveryId,current=()=>true,confirmReview}) {
     let token;
     const preview=await fetchImpl(`/api/brands/${brandId}/write-preview`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     const payload=await preview.json();
@@ -124,8 +126,15 @@
       const response=await fetchImpl(`/api/brands/${brandId}/logo`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Brand-Receipt-Only':'1'},body:JSON.stringify(input)});
       return {response,payload:await response.json().catch(()=>null)};
     }
-    if(payload.changes?.[0]?.expected.exists) {
-      if(!confirmReview || !await confirmReview('Review logo change: '+JSON.stringify(payload.changes[0])))throw new Error('REVIEW_CANCELLED');
+    const change = payload?.changes?.[0];
+    if (!Array.isArray(payload?.changes) || payload.changes.length !== 1 || change?.path !== '/logo'
+      || Object.keys(change).length !== 4 || Object.keys(change.expected || {}).length !== 2
+      || change.action !== input.action || change.value !== (input.action === 'remove' ? null : 'selected image')
+      || typeof change.expected?.exists !== 'boolean'
+      || (change.expected.exists ? typeof change.expected.value !== 'string' || !change.expected.value : change.expected.value !== null)
+      || typeof payload.review_token !== 'string' || !payload.review_token.trim()) fail('INVALID_REVIEW_PREVIEW');
+    if(change.expected.exists) {
+      if(!confirmReview || !await confirmReview('Review logo change', payload, input))fail('REVIEW_CANCELLED');
       token=payload.review_token;
     }
     if(!current())throw new Error('CONTEXT_CHANGED');

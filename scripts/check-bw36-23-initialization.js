@@ -6,7 +6,8 @@ const { randomUUID } = require('node:crypto');
 const writes = require('../brand-write-contract');
 const app = fs.readFileSync('app.js', 'utf8');
 function block(start, end) { const from = app.indexOf(start), to = app.indexOf(end, from + start.length); assert(from >= 0 && to > from); return app.slice(from, to); }
-const source = block('function canonicalInitializationEligible', 'function boardBrandCoreOperationEligible')
+const source = block('function canonicalBrandReview', 'function confirmCanonicalBrandDiscard')
+  + block('function canonicalInitializationEligible', 'function boardBrandCoreOperationEligible')
   + block('function beginCanonicalBrandCoreInitialization', 'async function loadBoardBrandCoreComparison');
 function fixture(options = {}) {
   const brandId = randomUUID(), boardId = randomUUID(), workspace = randomUUID(), email = 'fixture@example.test';

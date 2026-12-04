@@ -169,7 +169,7 @@ async function run(browser) {
   });
   const confirm = async () => {
     const modal = page.locator('.brand-suggestion-dialog[open]');
-    await modal.getByRole('button', { name: 'Confirm changes' }).click();
+    await modal.locator('.fk-btn-primary').click();
     await ready();
   };
   const snapshot = clone(r.db.boards);
@@ -312,7 +312,7 @@ async function run(browser) {
     await page.locator('[data-disclosure="journey-dna-evidence:draft"] > summary').click();
     assert.match(await page.locator('[data-disclosure="journey-dna-evidence:draft"]').innerText(), /Northstar pairs repair craftsmanship/);
     await key('Save Brand DNA').click();
-    await ready();
+    await confirm();
     const savedCore = () => r.db.brands[0].brand_core;
     assert.equal(savedCore().brandDNA.userApproved, true);
     assert.equal(savedCore().brandCore, quote);
@@ -334,7 +334,7 @@ async function run(browser) {
     assert.equal(savedCore().brandDNA.avatar, undefined);
     assert.equal(avatarRequests[0].optionalUserDirection, 'Soft workshop light and a violet apron');
     await key('Save Avatar').click();
-    await ready();
+    await confirm();
     assert.equal(savedCore().brandDNA.avatar.imageUrl, avatarImages[0]);
     assert.equal(savedCore().brandDNA.avatar.userApproved, true);
     assert.equal(checkChanges('accept_avatar').length, 1);
@@ -367,7 +367,7 @@ async function run(browser) {
     }
     avatarFailure = null;
     await key('Save Avatar').click();
-    await ready();
+    await confirm();
     assert.equal(savedCore().brandDNA.avatar.imageUrl, avatarImages[1]);
     assert.equal(checkChanges('accept_avatar').length, 2);
     assert.deepEqual(r.db.boards, snapshot);
@@ -440,7 +440,7 @@ async function run(browser) {
     await page.getByText('Choose PNG, JPEG, WebP or GIF, up to 2 MB.', { exact: true }).waitFor();
     await key('file').setInputFiles({ name: 'replacement.png', mimeType: actualType, buffer: png });
     await upload.getByRole('button', { name: 'Change logo' }).click();
-    await ready();
+    await confirm();
     assert.equal(r.db.brands[0].logo_source, 'uploaded');
     assert.equal(r.db.brands[0].logo_revision, 2);
     await page.emulateMedia({ forcedColors: 'active' });

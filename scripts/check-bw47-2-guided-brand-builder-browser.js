@@ -599,6 +599,8 @@ async function runPersonalityJourney(browser) {
     await key('journey-review:Drafts to review:brand_dna').click();
     assert.equal(await key('dna-positioning').inputValue(), 'Hands-on guide for independent workshops');
     await key('Save Brand DNA').click();
+    await page.waitForFunction(() => !brandProfileController.busy() || document.querySelector('.brand-suggestion-dialog[open]'));
+    if (await page.locator('.brand-suggestion-dialog[open]').count()) await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await idle();
     assert.equal(canonical().brandDNA.userApproved, true);
     assert.equal(canonical().brandDNA.primaryConfidence, 90);
@@ -629,6 +631,8 @@ async function runPersonalityJourney(browser) {
     const changed = await r.request('PUT', '/api/brands/'+B, command(external.body, { name: external.body.name, brand_core: { ...canonical(), valueProposition: 'Extend the useful life of workshop tools.' } }, W));
     assert.equal(changed.statusCode, 200);
     await key('Save Avatar').click();
+    await page.waitForFunction(() => !brandProfileController.busy() || document.querySelector('.brand-suggestion-dialog[open]'));
+    if (await page.locator('.brand-suggestion-dialog[open]').count()) await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await idle();
     assert.equal(await state('brand_avatar'), 'attention');
     assert.equal(canonical().brandDNA.avatar, undefined);
@@ -639,6 +643,8 @@ async function runPersonalityJourney(browser) {
     await key('Regenerate Avatar').click();
     await idle();
     await key('Save Avatar').click();
+    await page.waitForFunction(() => !brandProfileController.busy() || document.querySelector('.brand-suggestion-dialog[open]'));
+    if (await page.locator('.brand-suggestion-dialog[open]').count()) await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await idle();
     assert.equal(profileWrites().at(-1).body.operation, 'accept_avatar');
     assert.equal(canonical().brandDNA.avatar.userApproved, true);
@@ -651,6 +657,8 @@ async function runPersonalityJourney(browser) {
     await key('Continue anyway').click();
     await idle();
     await key('Save Brand DNA').click();
+    await page.waitForFunction(() => !brandProfileController.busy() || document.querySelector('.brand-suggestion-dialog[open]'));
+    if (await page.locator('.brand-suggestion-dialog[open]').count()) await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await idle();
     assert.deepEqual(canonical().brandDNA.avatar, approvedAvatar);
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { finishBrandProfileSave } = require('./fixtures/home-browser');
 const { openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { runtime, W, B, EMAIL, png, clone } = require('./fixtures/bw36-13r5-local-runtime');
@@ -137,7 +138,8 @@ async function browserJourney(runtimeOptions) {
     await page.locator('#home-nav-btn').click(); assert.equal(await page.locator('#brand-leave-dialog').count(), 0, 'Logo upload alone clears dirty state');
     await page.locator('#brand-core-nav-btn').click(); await ready(); await key('Brand Assets').click();
     const metadata = clone(Object.fromEntries(Object.entries(r.db.brands[0]).filter(([k]) => k.startsWith('logo_'))));
-    await key('Confirm and save Brand Profile').click(); await page.waitForFunction(() => brandProfileController.state.message === 'Brand Profile saved' && !brandProfileController.busy());
+    await key('Confirm and save Brand Profile').click(); await finishBrandProfileSave(page);
+    assert.equal(await page.evaluate(() => brandProfileController.state.message), 'Brand Profile saved');
     assert.equal(await page.evaluate(() => brandProfileController.dirty()), false);
     assert.deepEqual(Object.fromEntries(Object.entries(r.db.brands[0]).filter(([k]) => k.startsWith('logo_'))), metadata);
     await page.locator('#home-nav-btn').click(); assert.equal(await page.locator('#brand-leave-dialog').count(), 0);
@@ -151,7 +153,9 @@ async function browserJourney(runtimeOptions) {
     if (runtimeOptions?.postgresLogo) {
       await key('Brand Assets').click(); await key('file').setInputFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: png });
       await page.waitForFunction(() => !!brandProfileController.state.fileData);
-      await key('Change logo').click(); await page.waitForFunction(() => brandProfileController.state.brand.logo_revision === 2 && !brandProfileController.busy());
+      await key('Change logo').click();
+      await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
+      await page.waitForFunction(() => brandProfileController.state.brand.logo_revision === 2 && !brandProfileController.busy());
       assert.equal(r.objects.size, 2); assert(r.objects.has(r.db.brands[0].logo_object_path)); assert(!r.storageRequests.includes('DELETE'));
       await page.evaluate(() => { const current = canonicalBrandDetail.brand; reconcileConfirmedBrand({ ...current, logo_revision: 1, logo_url: `/api/brands/${current.id}/logo?revision=1` }); });
       assert.equal(await page.evaluate(() => state.workspaceCatalog.value.workspaces[0].brands.find(b => b.id === canonicalBrandDetail.brand.id).logo_revision), 2, 'Stale reconciliation cannot overwrite the new logo');

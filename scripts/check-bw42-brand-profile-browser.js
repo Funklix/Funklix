@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 // Run the actual application and controllers; only transport/SQL/storage use local fixtures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -72,7 +72,8 @@ const {png} = require('./fixtures/bw36-13r5-local-runtime');
     }
     await key('Brand name').fill('Northstar Studio edited'); await key('Brand Assets').click();await key('Overview').click();
     assert.equal(await key('Brand name').inputValue(),'Northstar Studio edited','Edits survive section navigation');
-    await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>!brandProfileController.busy());
+    await key('Confirm and save Brand Profile').click();
+    await finishBrandProfileSave(p);
     assert.equal(await p.evaluate(()=>brandProfileController.state.dirty),false);
     await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
     assert.equal(await key('Brand name').inputValue(),'Northstar Studio edited','Save/reload uses production endpoints');

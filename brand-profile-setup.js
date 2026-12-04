@@ -35,7 +35,18 @@
     if (avatarCanGenerate(core.brandDNA)) return 3;
     const moduleContent = Array.isArray(core.customTiles) ? core.customTiles.map(tile => tile?.content) : [];
     return meaningful([core.brandCore, core.valueProposition, core.personas,
-      core.toneOfVoice, core.messagingPillars, core.offers, moduleContent]) ? 1 : 0;
+      core.toneOfVoice, core.messagingPillars, core.mission, core.vision, core.values, core.offers, moduleContent]) ? 1 : 0;
+  }
+  function creationEntry(brand, resumePhase) {
+    const savedPhase = creationStart(brand);
+    const phase = CREATION_PHASES[resumePhase] ? resumePhase : savedPhase;
+    const canEdit = brand.access?.canEditCanonicalBrand === true && ['owner', 'admin', 'editor'].includes(brand.access.role);
+    return {
+      phase,
+      status: savedPhase === 4 ? 'Brand DNA and Avatar approved' : CREATION_PHASES[phase],
+      action: !canEdit ? 'View Brand Creation' : savedPhase === 4 ? 'Explore your brand'
+        : resumePhase != null || savedPhase > 0 || savedWebsite(brand) ? 'Continue Brand Creation' : 'Start Brand Creation'
+    };
   }
   const FIELD_HELP = {
     brandCore: 'Explain what your brand does and who it serves.',
@@ -129,15 +140,16 @@
     if (Array.isArray(value)) return value.some(confirmedValue);
     return object(value) && Object.entries(value).some(([key, item]) => !['userApproved', 'revision', 'source', 'prompt'].includes(key) && confirmedValue(item));
   }
-  function hasAvatarImage(avatar) {
-    return typeof avatar?.imageUrl === 'string' && /^(https:\/\/|\/(?!\/))/.test(avatar.imageUrl);
-  }
   function validGeneratedAvatarUrl(value) {
     if (typeof value !== 'string' || !/^https:\/\/[^/\\]/.test(value) || /[\s\\]/.test(value)) return false;
     try {
       const url = new URL(value);
       return !!url.hostname && !url.username && !url.password;
     } catch { return false; }
+  }
+  function hasAvatarImage(avatar) {
+    const url = avatar?.imageUrl;
+    return validGeneratedAvatarUrl(url) || typeof url === 'string' && /^\/(?!\/)/.test(url) && !/[\s\\]/.test(url);
   }
   const AVATAR_ERROR_MESSAGES = Object.freeze({
     PROVIDER_NOT_CONFIGURED: 'The Avatar image service needs to be configured. Contact your workspace administrator.',
@@ -370,7 +382,21 @@
       changed();
       flight = (async () => {
         try { return await operation(); }
-        catch { if (current()) { if (kind === 'Analyzing website…') state.analysis = 'Analysis failed'; state.message = kind === 'Analyzing website…' ? 'Website analysis failed. Retry or continue manually.' : kind === 'Preparing enrichment draft…' ? 'Suggestions could not be prepared. Try again or continue editing.' : kind === 'Preparing Founder Story…' ? 'Founder Story could not be prepared. Your inputs are retained.' : kind === 'Uploading logo…' ? 'Logo upload failed. Your file is retained. Retry the upload.' : 'The save was not confirmed. Your inputs are retained. Retry safely.'; if (field) state.enrichmentFeedback[field] = state.message; } return false; }
+        catch (error) {
+          if (current()) {
+            if (error.code === 'REVIEW_CANCELLED') state.message = 'Review canceled. Your drafts are retained.';
+            else if (error.code === 'INVALID_REVIEW_PREVIEW') {
+              state.revisionConflict = true;
+              state.message = 'The Brand review could not be verified. Your drafts are retained. Reload the latest Brand before retrying.';
+            }
+            else {
+              if (kind === 'Analyzing website…') state.analysis = 'Analysis failed';
+              state.message = kind === 'Analyzing website…' ? 'Website analysis failed. Retry or continue manually.' : kind === 'Preparing enrichment draft…' ? 'Suggestions could not be prepared. Try again or continue editing.' : kind === 'Preparing Founder Story…' ? 'Founder Story could not be prepared. Your inputs are retained.' : kind === 'Uploading logo…' ? 'Logo upload failed. Your file is retained. Retry the upload.' : 'The save was not confirmed. Your inputs are retained. Retry safely.';
+            }
+            if (field) state.enrichmentFeedback[field] = state.message;
+          }
+          return false;
+        }
         finally { flight = null; state.pending = ''; state.enrichmentField = null; if (!current()) refreshContext(); changed(); }
       })();
       return flight;
@@ -399,10 +425,14 @@
         command.changes.push({path,action:exists?'replace':'add',expected:exists?{exists:true,value:previous.brand_core[enrichment.KEY]}:{exists:false},value:draft.brand_core[enrichment.KEY]});
       }
       if (operation === 'domain_fill') for (const change of command.changes) change.action = 'fill_empty';
-      const result = await writes.submit({ fetchImpl, brandId: previous.id, command, pending: pendingWrite, current,
+      const canWrite = () => current() && !state.readOnly;
+      const result = await writes.submit({ fetchImpl, brandId: previous.id, command, pending: pendingWrite, current: canWrite,
         discoveryId: (atomicEvidence || review?.identity) && state.discovery?.revision === previous.revision && !state.discovery.stale ? state.discovery.id : null,
-        requireReview: !!review?.section || !!review?.identity || atomicEvidence && state.creationPhase !== null,
-        confirmReview: review && options.confirmEnrichmentReview ? (message, preview) => options.confirmEnrichmentReview(preview, { ...review, previous, command }) : options.confirmReview || root.confirm?.bind(root) });
+        requireReview: !!review?.personality || !!review?.section || !!review?.identity || atomicEvidence && state.creationPhase !== null,
+        confirmReview: (review?.identity || review?.decisions) && options.confirmEnrichmentReview
+          ? (_, preview, submitted) => options.confirmEnrichmentReview(preview, { ...review, previous, command: submitted })
+          : options.confirmReview || (options.reviewWrite && ((_, preview, submitted) =>
+            options.reviewWrite({ preview, review, previous, command: submitted, current: canWrite }))) });
       if (!current()) return null;
       return result;
     }
@@ -961,7 +991,8 @@
         const operation = acceptance?.operation || 'profile_edit';
         const command = writes.command(state.brand, { name, brand_core: core }, captured.workspaceId, operation);
         const expectedCore = writes.apply(state.brand, command).brand_core;
-        const result = await canonicalMutation(state.brand, { name, brand_core: core }, operation);
+        const review = acceptance && { personality: acceptance.kind, draft: acceptance.draft };
+        const result = await canonicalMutation(state.brand, { name, brand_core: core }, operation, false, review);
         if (!result) return false;
         if (!result.response.ok) { state.message = errorText(result.response, 'The save was not confirmed. Your inputs are retained. Retry safely.', result.payload); return false; }
         if (!validateBrand(result.payload, state.brand.id)) { state.message = 'The save response could not be verified. Your inputs are retained.'; return false; }
@@ -1008,7 +1039,10 @@
         let input = { contract: 'brand_logo_v1', action, expected_revision: revision, request_id: requestId, workspace_id: captured.workspaceId, ...extra };
         if (pendingLogo && writes.equal({...pendingLogo,request_id:input.request_id},input)) input=pendingLogo; else pendingLogo=input;
         const discoveryId = state.discovery?.revision === state.brand.revision && !state.discovery.stale ? state.discovery.id : null;
-        const result = await writes.submitLogo({fetchImpl,brandId:state.brand.id,input,current,discoveryId,confirmReview:options.confirmReview || root.confirm?.bind(root)});
+        const canWrite = () => current() && !state.readOnly;
+        const result = await writes.submitLogo({fetchImpl,brandId:state.brand.id,input,current:canWrite,discoveryId,
+          confirmReview: options.confirmReview || (options.reviewWrite && ((_, preview, logoInput) =>
+            options.reviewWrite({ preview, logoInput, previous: state.brand, current: canWrite })))});
         if (!result) return false;
         if (!result.response.ok) {
           state.logo = 'Logo upload failed';
@@ -1101,6 +1135,11 @@
         if (normalizedWebsite(state.website) === normalizedWebsite(previous.brand_core?.brandAssets?.domain || previous.brand_core?.website)) state.website = brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || '';
         for (const [key, value] of Object.entries(state.proposals)) if (stable(proposalValue(brand.brand_core, key, value)) === stable(brand.brand_core[key])) keepResolved(key);
         pendingWrite.command = null; pendingWrite.token = null;
+        // A revision can advance without changing the generation inputs, for example after a rename.
+        // A retained draft still goes through a new preview against the freshly read revision.
+        if (state.avatarDraftRevision === previous.revision && writes.equal(brand.brand_core, previous.brand_core)) {
+          state.avatarDraftRevision = brand.revision;
+        }
         state.brand = brand; baseline = stable({ name: brand.name.trim(), website: normalizedWebsite(brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || ''), core: editableCore(brand.brand_core) }); state.dirty = contentDirty(); state.readOnly = brand.access.canEditCanonicalBrand !== true || !['owner','admin','editor'].includes(brand.access.role);
         state.revisionConflict = false;
         if (state.personalityErrors.avatar === REVISION_CONFLICT) {
@@ -1177,7 +1216,7 @@
       }
       const previous = state.core.brandDNA || {};
       const canonical = state.brand.brand_core.brandDNA;
-      if (kind === 'avatar' && !avatarCanGenerate(canonical)) return false;
+      if (kind === 'avatar' && (!avatarCanGenerate(canonical) || !validGeneratedAvatarUrl(draft.imageUrl))) return false;
       // Keep approval data out of the manual edit buffer until authoritative readback.
       const dna = kind === 'dna' ? { ...previous, ...draft, userApproved: true }
         : { ...previous, avatar: { ...canonical?.avatar, ...draft, userApproved: true } };
@@ -1186,8 +1225,8 @@
         else delete dna.avatar;
       }
       if (kind === 'avatar') state.avatarErrorReference = '';
-      const saved = await save({ operation: `accept_${kind}`, dna });
-      state.personalityErrors[kind] = saved ? '' : state.message;
+      const saved = await save({ operation: `accept_${kind}`, dna, kind, draft });
+      state.personalityErrors[kind] = saved || state.message === 'Review canceled. Your drafts are retained.' ? '' : state.message;
       if (saved) {
         state[key] = null;
         state[`${kind}DraftRevision`] = undefined;
@@ -1215,9 +1254,272 @@
       dirty() { return contentDirty(); }, busy() { return !!state.pending; } };
   }
 
+  // Only product fields have display labels. Unknown values and storage metadata
+  // are classified without putting their keys or payloads into the document.
+  const REVIEW_LABELS = Object.freeze({
+    ...Object.fromEntries(Object.entries(FIELDS).map(([key, [, label]]) => [key, label])),
+    ...DNA_FIELDS,
+    name: 'Name', website: 'Website', domain: 'Website', brandName: 'Name',
+    brandDNA: 'Brand DNA', avatar: 'Brand Avatar', userApproved: 'Approval status',
+    imageUrl: 'Image', logo: 'Brand logo', logoAsset: 'Brand logo', logoUrl: 'Brand logo',
+    status: 'Status', customTiles: 'Knowledge modules', title: 'Title', content: 'Content',
+    moduleData: 'Module details', founderStory: 'Founder Story',
+    mission: 'Mission', vision: 'Vision', values: 'Values', offers: 'Offers', proof: 'Proof',
+    colors: 'Colors', typography: 'Typography', references: 'References',
+    note: 'Description', description: 'Description', benefit: 'Benefit',
+    good: 'Good example', avoid: 'Avoid', dos: 'Do', donts: 'Avoid',
+    toneSignals: 'Tone signals', missionSignals: 'Mission signals', audienceSignals: 'Audience signals',
+    messagingSignals: 'Messaging signals', visualSignals: 'Visual signals', signals: 'Brand signals',
+    archetype: 'Archetype', why: 'Reasoning', strategy: 'Strategy',
+    alternatives: 'Alternative archetypes', primaryConfidence: 'Primary archetype confidence',
+    secondaryConfidence: 'Secondary archetype confidence', communications: 'Communication recommendations',
+    communicationRecommendations: 'Communication recommendations', recommendations: 'Recommendations'
+  });
+  const REVIEW_PRIVATE_KEY = /(?:prompt|secret|token|password|credential|api.?key|provider|object.?path|sha256|authorization|cookie)/i;
+  const REVIEW_IMAGE_KEYS = ['imageUrl', 'logo', 'logoAsset', 'logoUrl'];
+  const REVIEW_META_KEYS = ['source', 'id', 'revision', 'createdAt', 'generatedAt', 'updatedAt', 'acceptedAt', 'moduleType'];
+
+  function reviewDialog({ document: doc = root.document, language, preview, command, logoInput, previous, current, review }) {
+    if (!current()) return Promise.resolve(false);
+    const t = key => root.FunklixLanguage.t(key, language());
+    const node = (tag, text, parent) => {
+      const element = doc.createElement(tag);
+      if (text) element.textContent = text;
+      if (parent) parent.append(element);
+      return element;
+    };
+    const after = command && writes.apply(previous, { ...command, changes: preview.changes });
+    const operation = command?.operation;
+    const isAvatar = operation === 'accept_avatar';
+    const isDna = operation === 'accept_dna';
+    const oldAvatar = previous.brand_core?.brandDNA?.avatar;
+    const newAvatar = after?.brand_core.brandDNA?.avatar;
+    const replacingAvatar = isAvatar && oldAvatar?.userApproved === true;
+    const replacingDna = isDna && previous.brand_core?.brandDNA?.userApproved === true;
+    const removeLogo = logoInput?.action === 'remove';
+    const oldLogoExists = logoInput && preview.changes[0].expected.exists;
+
+    if ((isAvatar && (review?.personality !== 'avatar' || !validGeneratedAvatarUrl(newAvatar?.imageUrl)
+      || newAvatar.imageUrl !== review.draft?.imageUrl || newAvatar.userApproved !== true))
+      || (logoInput && oldLogoExists !== !!previous.logo_url)) {
+      throw Object.assign(new Error('INVALID_REVIEW_PREVIEW'), { code: 'INVALID_REVIEW_PREVIEW' });
+    }
+    const heading = isAvatar ? (replacingAvatar ? 'Replace your Brand Avatar?' : 'Approve your Brand Avatar?')
+      : isDna ? (replacingDna ? 'Replace your Brand DNA?' : 'Approve your Brand DNA?')
+      : logoInput ? (removeLogo ? 'Remove this Brand logo?' : 'Replace your Brand logo?')
+      : operation === 'initialize' ? 'Review Brand Profile initialization'
+      : 'Review Brand Profile changes';
+    const confirmLabel = isAvatar ? 'Approve new Avatar' : isDna ? 'Approve Brand DNA'
+      : logoInput ? (removeLogo ? 'Remove logo' : 'Replace logo') : 'Confirm changes';
+    let description = 'Review the saved values and what will change for this Brand.';
+    if (isAvatar) description = replacingAvatar
+      ? 'Your new Avatar is ready. Review the change before making it the official face of your brand.'
+      : 'Review your new Avatar before making it the official face of your brand.';
+    else if (isDna) description = 'Review the personality and guidance that will be saved as your approved Brand DNA.';
+    else if (logoInput) description = removeLogo ? 'Your Brand will show its initials when the logo is removed.'
+      : 'The selected image will become the official logo for this Brand.';
+    else if (review?.identity) description = review.identity === 'name' ? 'Confirm this brand name' : 'Confirm this website';
+    else if (review?.decisions) description = review.decisions.every(item => item.decision === 'accepted')
+      ? (review.keys.length === 1 ? '1 suggestion will be saved' : '{count} suggestions will be saved')
+      : 'Your review decision will be saved.';
+
+    const focus = doc.activeElement;
+    const dialog = node('dialog', '', doc.body);
+    dialog.className = 'brand-suggestion-dialog';
+    const title = node('h2', t(heading), dialog);
+    title.id = 'brand-suggestion-review-title';
+    const intro = node('p', t(description).replace('{count}', review?.keys?.length), dialog);
+    intro.id = 'brand-suggestion-review-description';
+    dialog.setAttribute('aria-labelledby', title.id);
+    dialog.setAttribute('aria-describedby', intro.id);
+    const changes = node('div', '', dialog);
+    changes.className = 'profile-confirm-changes';
+    changes.tabIndex = 0;
+    changes.setAttribute('role', 'region');
+    changes.setAttribute('aria-label', t('Changes to review'));
+
+    function image(parent, label, url) {
+      const figure = node('figure', '', parent);
+      const caption = node('figcaption', t(label), figure);
+      const fallback = () => {
+        const message = node('p', t('Image preview unavailable'), figure);
+        message.setAttribute('role', 'status');
+      };
+      if (!url) { fallback(); return; }
+      const previewImage = node('img', '', figure);
+      previewImage.alt = caption.textContent;
+      previewImage.referrerPolicy = 'no-referrer';
+      previewImage.addEventListener('error', () => { previewImage.remove(); fallback(); }, { once: true });
+      previewImage.src = url;
+    }
+
+    if (isAvatar) {
+      const images = node('div', '', changes);
+      images.className = 'profile-confirm-images';
+      if (replacingAvatar) image(images, 'Current approved Avatar', hasAvatarImage(oldAvatar) ? oldAvatar.imageUrl : '');
+      image(images, 'New Avatar draft', newAvatar.imageUrl);
+      node('p', t('The new portrait will be saved as your approved Brand Avatar.'), changes);
+    }
+    if (logoInput) {
+      const images = node('div', '', changes);
+      images.className = 'profile-confirm-images profile-confirm-logo';
+      image(images, 'Current logo', hasOfficialLogo(previous) ? previous.logo_url : '');
+      const next = node('figure', '', images);
+      node('figcaption', t('After confirmation'), next);
+      node('p', t(removeLogo ? 'Brand initials' : 'Selected logo image'), next);
+    }
+
+    function displayValue(value, parent, key) {
+      if (value === undefined) { node('p', t('Not set'), parent); return; }
+      if (value == null || writes.empty(value)) { node('p', t('Empty'), parent); return; }
+      if (REVIEW_IMAGE_KEYS.includes(key)) { node('p', t('Image saved'), parent); return; }
+      if (Array.isArray(value)) {
+        const appendEntries = (target, start) => {
+          const end = Math.min(start + 30, value.length);
+          const list = node('ul', '', target);
+          for (const item of value.slice(start, end)) displayValue(item, node('li', '', list), key);
+          if (end < value.length) {
+            const more = node('details', '', target);
+            node('summary', t('Show {count} more entries').replace('{count}', value.length - end), more);
+            more.addEventListener('toggle', () => appendEntries(more, end), { once: true });
+          }
+        };
+        appendEntries(parent, 0);
+        return;
+      }
+      if (object(value)) {
+        let hidden = 0;
+        for (const [member, child] of Object.entries(value)) {
+          if (REVIEW_PRIVATE_KEY.test(member) || REVIEW_META_KEYS.includes(member)) continue;
+          if (!Object.hasOwn(REVIEW_LABELS, member)) { hidden++; continue; }
+          node('strong', t(REVIEW_LABELS[member]), parent);
+          displayValue(child, parent, member);
+        }
+        if (hidden || !parent.lastChild || parent.lastChild.tagName === 'STRONG') node('p', t('Details unavailable for review'), parent);
+        return;
+      }
+      let valueText = String(value);
+      if (key === 'userApproved' && typeof value === 'boolean') valueText = t(value ? 'Approved' : 'Awaiting approval');
+      else if (typeof value === 'boolean') valueText = t(value ? 'Yes' : 'No');
+      else if (typeof value === 'string' && ['primaryArchetype', 'secondaryArchetype', 'archetype'].includes(key)
+        && Object.hasOwn(ARCHETYPE_MEANINGS, value)) valueText = t(value);
+      else if (['website', 'domain', 'references'].includes(key) && /:\/\//.test(valueText)) {
+        try {
+          const url = new URL(valueText);
+          valueText = ['http:', 'https:'].includes(url.protocol) ? url.origin + url.pathname : t('Details unavailable for review');
+        } catch { valueText = t('Details unavailable for review'); }
+      }
+      if (valueText.length > 450) {
+        const more = node('details', '', parent);
+        node('summary', t('Read full value'), more);
+        node('p', valueText, more);
+      } else node('p', valueText, parent);
+    }
+
+    let hiddenChanges = 0, reviewDecisionChanged = false;
+    function appendChange(path, before, next) {
+      if (writes.equal(before, next)) return;
+      const key = path.at(-1);
+      const avatarDetails = path[0] === 'brandDNA' && path[1] === 'avatar';
+      if (isAvatar && avatarDetails && ['imageUrl', 'userApproved'].includes(key)) return;
+      if (key === enrichment.KEY) { reviewDecisionChanged = true; return; }
+      if (REVIEW_PRIVATE_KEY.test(key) || REVIEW_META_KEYS.includes(key)) return;
+      if (!Object.hasOwn(REVIEW_LABELS, key)) {
+        hiddenChanges++;
+        return;
+      }
+      if ((object(before) || object(next)) && (before == null || object(before)) && (next == null || object(next))
+        && !REVIEW_IMAGE_KEYS.includes(key) && Object.keys(before || {}).length + Object.keys(next || {}).length) {
+        const fieldsBefore = before || {}, fieldsAfter = next || {};
+        for (const child of new Set([...Object.keys(fieldsBefore), ...Object.keys(fieldsAfter)])) {
+          appendChange([...path, child], fieldsBefore[child], fieldsAfter[child]);
+        }
+        return;
+      }
+      const row = node('section', '', changes);
+      node('h3', path.map(part => t(REVIEW_LABELS[part])).join(' · '), row);
+      if (REVIEW_IMAGE_KEYS.includes(key) && before != null && next != null && !writes.empty(before) && !writes.empty(next)) {
+        node('p', t('The saved image will be replaced.'), row);
+      }
+      const comparison = node('div', '', row);
+      comparison.className = 'profile-review-values';
+      for (const [label, value] of [['Saved value', before], ['After confirmation', next]]) {
+        const column = node('div', '', comparison);
+        node('strong', t(label), column);
+        displayValue(value, column, key);
+      }
+    }
+
+    if (after) {
+      for (const change of preview.changes) {
+        const path = writes.parts(change.path);
+        if (path[0] === 'brand_core') path.shift();
+        if (path[0] === enrichment.KEY) { reviewDecisionChanged = true; continue; }
+        if (path.some(part => REVIEW_PRIVATE_KEY.test(part) || REVIEW_META_KEYS.includes(part))) continue;
+        if (path.some(part => !Object.hasOwn(REVIEW_LABELS, part))) { hiddenChanges++; continue; }
+        appendChange(path, change.expected.value, change.value);
+      }
+    }
+    if (reviewDecisionChanged && (!review?.decisions?.length || review.decisions.some(item => item.decision !== 'accepted'))) {
+      const decisions = node('section', '', changes);
+      node('h3', t('Suggestion review decisions'), decisions);
+      for (const decision of review?.decisions || []) {
+        const label = REVIEW_LABELS[decision.key] || 'Knowledge modules';
+        node('p', t(label) + ' · ' + t(decision.decision), decisions);
+      }
+      if (!review?.decisions?.length) node('p', t('Saved suggestion review decisions will change.'), decisions);
+    }
+    if (hiddenChanges) {
+      const other = node('section', '', changes);
+      node('h3', t('Other Brand Profile details'), other);
+      node('p', t(hiddenChanges === 1 ? 'One additional detail will change. Its value is unavailable in this review.'
+        : '{count} additional details will change. Their values are unavailable in this review.').replace('{count}', hiddenChanges), other);
+    }
+    if (review?.excluded?.length) {
+      const excluded = node('details', '', changes);
+      node('summary', t('Skipped suggestions') + ' (' + review.excluded.length + ')', excluded);
+      for (const item of review.excluded) node('p', t(REVIEW_LABELS[item.key] || 'Knowledge modules') + ' · ' + t(item.reason), excluded);
+    }
+    if (!changes.childElementCount) node('p', t(preview.changes.length
+      ? 'Saved review details will be updated.' : 'The saved profile will stay the same.'), changes);
+
+    return new Promise(resolve => {
+      const actions = node('div', '', dialog);
+      actions.className = 'profile-review-actions';
+      const cancel = node('button', t(replacingAvatar ? 'Keep current Avatar' : 'Cancel'), actions);
+      const confirm = node('button', t(confirmLabel), actions);
+      cancel.type = confirm.type = 'button';
+      cancel.className = 'fk-btn fk-btn-secondary';
+      confirm.className = 'fk-btn fk-btn-primary';
+      const contextWatch = root.setInterval(() => { if (!current()) close(false); }, 100);
+      function close(approved) {
+        if (!dialog.isConnected) return;
+        root.clearInterval(contextWatch);
+        dialog.close();
+        dialog.remove();
+        if (focus?.isConnected) focus.focus({ preventScroll: true });
+        resolve(approved);
+      }
+      cancel.addEventListener('click', () => close(false));
+      confirm.addEventListener('click', () => close(current()));
+      dialog.addEventListener('cancel', event => { event.preventDefault(); close(false); });
+      dialog.addEventListener('close', () => close(false));
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); close(false); return; }
+        if (event.key !== 'Tab') return;
+        const focusable = [...dialog.querySelectorAll('button,summary,[tabindex="0"]')].filter(n => !n.disabled && n.getClientRects().length);
+        const next = event.shiftKey && doc.activeElement === focusable[0] ? focusable.at(-1)
+          : !event.shiftKey && doc.activeElement === focusable.at(-1) ? focusable[0] : null;
+        if (next) { event.preventDefault(); next.focus(); }
+      });
+      dialog.showModal();
+      cancel.focus();
+    });
+  }
+
   function mount(container, options) {
     const doc = container.ownerDocument;
-    const session = createSession({...options,confirmEnrichmentReview: (preview, review) => confirmEnrichmentReview(preview,review)}), s = session.state;
+    const session = createSession({ ...options, reviewWrite: input => reviewDialog({ ...input, document: doc, language: options.language }) }), s = session.state;
     let fileInput = null, lastFocusKey = null, hasRendered = false, updateWebsiteDraft = () => {};
     let creationField = null;
     const failedAvatarImages = new Set();
@@ -1303,47 +1605,6 @@
         node('p',t({explicit_user_input:'Based on your description',authorized_canonical_brand:'Saved value',accepted_field_evidence:'Previously reviewed evidence'}[e.origin] || (e.url?'Website evidence':'User-provided information')),quote);
         if(e.url) { const url=enrichment.url(e.url);if(url){const link=node('a',url,quote);link.href=url;link.target='_blank';link.rel='noopener noreferrer';} }
       }
-    }
-    // One native modal, scoped to enrichment only. The writer retains the server token.
-    function confirmEnrichmentReview(preview,review) {
-      if(!session.current()||!preview?.review_token||!Array.isArray(preview.changes)||!writes.equal(preview.changes,review.command.changes))return Promise.resolve(false);
-      const applied=writes.apply(review.previous,{...review.command,changes:preview.changes});
-      const after=applied.brand_core;
-      return new Promise(resolve=>{
-        const focus=doc.activeElement,dialog=node('dialog','',doc.body);dialog.className='brand-suggestion-dialog';
-        const title=node('h2',t('Review Brand Profile changes'),dialog);title.id='brand-suggestion-review-title';dialog.setAttribute('aria-labelledby',title.id);
-        if (review.identity) node('p', t(review.identity === 'name' ? 'Confirm this brand name' : 'Confirm this website'), dialog);
-        else node('p',review.decisions.every(item=>item.decision==='accepted')?(review.keys.length===1?t('1 suggestion will be saved'):review.keys.length+' '+t('suggestions will be saved')):t('Your review decision will be saved.'),dialog);
-        const changes=node('div','',dialog);changes.className='profile-confirm-changes';changes.tabIndex=0;changes.setAttribute('role','region');changes.setAttribute('aria-labelledby',title.id);
-        if (review.identity) {
-          const oldValue = review.identity === 'name' ? review.previous.name : savedWebsite(review.previous);
-          const newValue = review.identity === 'name' ? applied.name : after.brandAssets.domain;
-          node('strong', t('Saved value'), changes); node('p', oldValue || t('Empty'), changes);
-          node('strong', t('After confirmation'), changes); node('p', newValue, changes);
-        }
-        for(const key of review.keys || []) {
-          const row=node('section','',changes);node('h3',enrichmentLabel(key),row);
-          node('strong',t('Saved value'),row);
-          try {const value=enrichment.target(review.previous.brand_core,key);if(meaningful(value))readable(value,row);else node('p',t('Empty'),row);} catch {node('p',t('Current value unavailable'),row);}
-          const decision=review.decisions.find(item=>item.key===key)?.decision;
-          if(decision!=='accepted')node('p',t(decision),row);
-          node('strong',t('After confirmation'),row);try {const value=enrichment.target(after,key);if(meaningful(value))readable(value,row);else node('p',t('Empty'),row);} catch {node('p',t('Current value unavailable'),row);}
-        }
-        if(review.excluded?.length) {const details=node('details','',changes);node('summary',t('Skipped suggestions')+' ('+review.excluded.length+')',details);for(const item of review.excluded)node('p',enrichmentLabel(item.key)+': '+t(item.reason),details);}
-        const actions=node('div','',dialog);actions.className='profile-review-actions';
-        const close=value=>{root.clearInterval(contextWatch);dialog.close();dialog.remove();if(focus?.isConnected)focus.focus();resolve(value);};
-        const cancel=node('button',t('Cancel'),actions);cancel.type='button';cancel.addEventListener('click',()=>close(false));
-        const confirm=node('button',t('Confirm changes'),actions);confirm.type='button';confirm.className='fk-btn fk-btn-primary';confirm.addEventListener('click',()=>close(session.current()&&!s.readOnly));
-        dialog.addEventListener('cancel',event=>{event.preventDefault();close(false);});
-        dialog.addEventListener('keydown',event=>{
-          if(event.key!=='Tab')return;
-          const focusable=[...dialog.querySelectorAll('button,summary,a[href],[tabindex="0"]')].filter(n=>!n.disabled&&n.getClientRects().length);
-          const next=event.shiftKey&&doc.activeElement===focusable[0]?focusable.at(-1):!event.shiftKey&&doc.activeElement===focusable.at(-1)?focusable[0]:null;
-          if(next){event.preventDefault();next.focus();}
-        });
-        const contextWatch=root.setInterval(()=>{if(!session.current()||s.readOnly)close(false);},100);
-        dialog.showModal();cancel.focus();
-      });
     }
     function proposalShape(key,value) {
       const type=FIELDS[key]?.[2] || (enrichment.modules.includes(key)?'text':null);
@@ -2383,10 +2644,6 @@
         node('h4', t(draft ? 'Review generated Brand Avatar' : 'Saved Brand Avatar'), result);
         showJourneyState(node('p', '', result), draft ? 'draft' : 'approved');
         renderJourneyAvatarImage(result, value, { draft });
-        if (value.prompt) {
-          const details = node('details', '', result); details.dataset.disclosure = 'journey-avatar-direction:'+draft;
-          node('summary', t('Avatar direction'), details); readable(value.prompt, details);
-        }
         if (draft && progress.stale) node('p', t('This draft uses an earlier Brand Profile. Generate a fresh draft before approving.'), result);
         if (draft && !s.readOnly && canGenerate) {
           const approve = button('Approve Avatar', result, () => { void session.acceptAvatar(); }, 'Save Avatar');
@@ -2469,11 +2726,6 @@
         const comparison = node('section', '', actions); comparison.className = 'creation-current-avatar';
         renderJourneyAvatarImage(comparison, avatar, { compact: true });
         node('h5', t('Current approved portrait'), comparison);
-      }
-      if (current?.prompt) {
-        const details = node('details', '', actions); details.dataset.disclosure = 'creation-avatar-prompt';
-        node('summary', t('Avatar direction'), details);
-        readable(current.prompt, details);
       }
       button('Open Brand Avatar in Profile', actions, () => goToProfile(6), 'creation-avatar-specialist').className = 'creation-secondary';
     }
@@ -2935,11 +3187,18 @@
       };
       function normalizedSite(value) { try { return website(value); } catch { return value; } }
       updateWebsiteDraft();
-      button(s.creationResume === null ? 'Brand Creation Journey' : 'Resume Brand Creation', identity,
-        () => goToCreation(s.creationResume ?? creationStart(s.brand)), 'open-brand-creation');
+      const creation = creationEntry(s.brand, s.creationResume);
+      if (s.readOnly) creation.action = 'View Brand Creation';
+      const entry = node('section', '', identity);
+      entry.className = 'profile-creation-link';
+      node('h4', t('Brand Creation'), entry);
+      node('p', t('Discover your brand, shape its DNA and create its Avatar.'), entry);
+      node('p', t(creation.status), entry).className = 'profile-creation-link-status';
+      const openCreation = button(creation.action, entry, () => goToCreation(creation.phase), 'open-brand-creation');
+      openCreation.className = 'fk-btn fk-btn-primary';
       if (!step) {
-        node('p', t('These details help shape your future campaigns.'), identity);
-        button('Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
+        const detailed = button('Detailed Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
+        detailed.className = 'fk-btn fk-btn-ghost profile-legacy-journey';
       }
       const states = model.sections;
       if (!s.builder) {
@@ -3175,7 +3434,6 @@
           if (avatar === saved) showJourneyState(node('p', '', section), model.avatar ? 'approved' : 'saved');
           const img = node('img', '', section); img.className = 'profile-brand-avatar'; img.alt = t('Brand Avatar'); img.src = avatar.imageUrl;
           img.addEventListener('error', () => { img.remove(); node('p', t('Brand Avatar unavailable. Retry safely.'), section); }, { once: true });
-          if (avatar.prompt) { const details = node('details', '', section); node('summary', t('Avatar direction'), details); node('p', avatar.prompt, details); }
         }
         if (!saved?.imageUrl) node('p', t('No Brand Avatar yet.'), section);
         else if (!hasAvatarImage(saved)) node('p', t('Brand Avatar unavailable. Retry safely.'), section);
@@ -3349,5 +3607,5 @@
     });
     dialog.showModal(); keep.focus();
   }
-  return Object.freeze({ SECTIONS, FIELDS, readiness, confirmedValue, acceptedAvatar, avatarErrorMessage, avatarErrorReference, validGeneratedAvatarUrl, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
+  return Object.freeze({ SECTIONS, FIELDS, readiness, confirmedValue, acceptedAvatar, creationEntry, reviewDialog, avatarErrorMessage, avatarErrorReference, validGeneratedAvatarUrl, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
 }));

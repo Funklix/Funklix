@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { logoWritePreview } = require('./fixtures/bw36-13r5-local-runtime');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -50,7 +51,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
       if (url.pathname.startsWith('/api/')) {
         requests.push({ path: url.pathname, method: req.method(), body: req.postDataJSON() });
         if (url.pathname === '/api/auth/session') return route.fulfill({ json: { user: null } });
-        if (url.pathname.endsWith('/write-preview')) return route.fulfill({ json: { changes: [], review_token: 'fixture-review' } });
+        if (url.pathname.endsWith('/write-preview')) return route.fulfill({ json: logoWritePreview(req.postDataJSON(), logoUrl ? B + '/' + logoRevision + '.png' : null) });
         if (/\/api\/brands\/[^/]+\/logo$/.test(url.pathname)) {
           if (req.method() === 'GET') return route.fulfill({ contentType: 'image/png', body: Buffer.from(png, 'base64') });
           if (failUpload) return route.fulfill({ status: 500, json: { error: { code: 'UPDATE_FAILED' } } });
@@ -174,6 +175,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
     await page.locator('[data-profile-key="Analyze website"]').click();
     await page.waitForFunction(() => !!brandProfileController.state.candidate); await visible('[data-profile-key="Use this logo"]');
     await page.locator('[data-profile-key="Remove logo"]').click();
+    await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await page.waitForFunction(() => brandProfileController.state.message === 'Logo removed');
     await visible('[data-profile-key="Campaign Brand Snapshot"]');
     await page.locator('[data-profile-key="Campaign Brand Snapshot"]').click();

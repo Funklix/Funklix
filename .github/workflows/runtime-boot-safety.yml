@@ -480,6 +480,15 @@ jobs:
         run: node scripts/check-bw47-2-guided-brand-builder-browser.js
       - name: Check BW-49.1 and BW-49.3 Brand Creation (fictional research and inference)
         run: node scripts/check-bw49-1-brand-creation-browser.js
+      - name: Check BW-49.4 Brand Creation entry and signed reviews
+        run: node scripts/check-bw49-4-brand-reviews-browser.js
+      - name: Preserve BW-49.4 Brand Creation screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw49-4-brand-reviews-postgres-${{ matrix.postgres }}
+          path: work/bw49-4/screenshots/
+          if-no-files-found: ignore
       - name: Preserve BW-49.1 Brand Creation screenshots
         if: always()
         uses: actions/upload-artifact@v4

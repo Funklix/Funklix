@@ -13,6 +13,7 @@ process.env.BRAND_KNOWLEDGE_REVIEW_KEY='fixture-review-signing-key-with-32-bytes
 const language = require('../language');
 const command = require('../project-command');
 const registry = require('../knowledge-module-registry');
+const { logoWritePreview } = require('./fixtures/bw36-13r5-local-runtime');
 const W = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', D = '33333333-3333-4333-8333-333333333333';
 const now = '2026-10-07T09:00:00.000Z';
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -29,7 +30,9 @@ function makeSession(overrides = {}) {
     fetchImpl: async (url, init) => {
       const body = init.body ? JSON.parse(init.body) : null; calls.push({ url, init, body });
       if (url === '/api/analyze-brand-domain') return response({ suggestions, logoDiscovery: candidate });
-      if (url.endsWith('/write-preview')) return response({changes:body.changes || [],review_token:'fixture'});
+      if (url.endsWith('/write-preview')) return response(body.contract === 'brand_logo_v1'
+        ? logoWritePreview(body, persisted.logo_url ? B + '/' + persisted.logo_revision + '.png' : null)
+        : { changes: body.changes, review_token: 'fixture' });
       if (url.endsWith('/logo')) { persisted = { ...persisted, logo_url: `/api/brands/${B}/logo?revision=${body.expected_revision + 1}`, logo_revision: body.expected_revision + 1 }; return response({ contract: 'brand_logo_v1', request_id: body.request_id, logo: { logo_url: `/api/brands/${B}/logo?revision=${body.expected_revision + 1}`, logo_revision: body.expected_revision + 1, source: body.action === 'upload' ? 'uploaded' : 'discovered' } }); }
       if (init.method === 'PUT') { writes.normalize(body); assert.equal(body.workspace_id,W); persisted = { ...persisted, ...writes.apply(persisted,body), revision: persisted.revision + (body.changes.length ? 1 : 0) }; return response(persisted); }
       return response(persisted);
@@ -259,7 +262,7 @@ async function checkProfileUI() {
   fixture = makeSession(); assert.equal(await fixture.session.chooseFile({ ...file, type: 'image/svg+xml' }, async () => ''), false);
   await fixture.session.chooseFile(file, async () => png.toString('base64')); assert.equal(fixture.calls.length, 0); await fixture.session.upload(); assert.equal(fixture.logos.length, 1); assert.equal(fixture.session.state.file, null); assert.equal(fixture.session.state.logo, 'Logo saved');
   let failUpload = true;
-  fixture = makeSession({ fetchImpl: async (_url, init) => { if (_url.endsWith('/write-preview')) return response({changes:[]}); if (!init.body) return response({ ...brand, logo_url: `/api/brands/${B}/logo?revision=1`, logo_revision: 1 }); const body = JSON.parse(init.body); return failUpload ? response({ error: { code: 'UPDATE_FAILED' } }, 500) : response({ contract: 'brand_logo_v1', request_id: body.request_id, logo: { logo_url: `/api/brands/${B}/logo?revision=1`, logo_revision: 1, source: 'uploaded' } }); } });
+  fixture = makeSession({ fetchImpl: async (_url, init) => { if (_url.endsWith('/write-preview')) return response(logoWritePreview(JSON.parse(init.body))); if (!init.body) return response({ ...brand, logo_url: `/api/brands/${B}/logo?revision=1`, logo_revision: 1 }); const body = JSON.parse(init.body); return failUpload ? response({ error: { code: 'UPDATE_FAILED' } }, 500) : response({ contract: 'brand_logo_v1', request_id: body.request_id, logo: { logo_url: `/api/brands/${B}/logo?revision=1`, logo_revision: 1, source: 'uploaded' } }); } });
   await fixture.session.chooseFile(file, async () => png.toString('base64')); assert.equal(await fixture.session.upload(), false); assert.equal(fixture.session.state.file, file); assert.equal(fixture.session.state.brand.id, B); assert.equal(fixture.logos.length, 0); failUpload = false; assert.equal(await fixture.session.upload(), true);
   for (const change of [{ account: {} }, { generation: 2 }, { authorized: false }]) {
     let release; fixture = makeSession({ website: 'example.com', fetchImpl: () => new Promise(resolve => { release = resolve; }) }); const pending = fixture.session.analyze(); fixture.change(change); fixture.session.invalidate(); release(response({ suggestions, logoDiscovery: candidate })); await pending; assert.equal(fixture.session.state.candidate, null); assert.equal(fixture.session.state.fileData, null); assert.equal(fixture.session.state.website, ''); assert.equal(fixture.saves.length, 0);

@@ -111,7 +111,9 @@ async function check(name, run) { await run(); groups++; console.log('PASS ' + n
       // Profile reuses the same authorized response as Home.
       await p.evaluate(() => { brandProfileController.state.core.brandDNA.avatar.userApproved = true; });
       f.writes.length = 0;
-      await p.evaluate(async () => { if (!await brandProfileController.save()) throw Error(brandProfileController.state.message); });
+      await p.evaluate(() => { window.avatarSave = brandProfileController.save(); });
+      await p.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
+      await p.evaluate(async () => { if (!await window.avatarSave) throw Error(brandProfileController.state.message); });
       assert.equal(f.writes.filter(r => r.method === 'PUT').length, 1); f.writes.length = 0;
       assert.equal(f.requests.filter(r => r.path === '/api/brands/' + B && r.method === 'GET').length, reads + 1, 'Existing save verification GET only');
       await p.evaluate(() => { el.homeNavButton.click(); clearAutosaveTimer(); }); await accepted(p).waitFor();

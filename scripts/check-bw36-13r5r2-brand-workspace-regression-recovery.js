@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { finishBrandProfileSave } = require('./fixtures/home-browser');
 const { openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { runtime, W, B, D, EMAIL, png, clone } = require('./fixtures/bw36-13r5-local-runtime');
@@ -68,14 +69,14 @@ async function browserJourney() {
     await page.locator('#brand-core-nav-btn').click();await page.waitForFunction(B=>brandProfileController?.state.brand.id===B,B);
     const key=k=>page.locator(`[data-profile-key="${k}"]`);
     await openFullBrandProfile(page);assert.equal(r.requests.filter(x=>/generate-brand-avatar|discover-brand-dna/.test(x.path)).length,0);
-    await key('Brand DNA').click();assert(await key('dna-primaryArchetype').isVisible());await key('dna-positioning').fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await page.waitForFunction(()=>!brandProfileController.dirty());
+    await key('Brand DNA').click();assert(await key('dna-primaryArchetype').isVisible());await key('dna-positioning').fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
     await key('Generate Brand DNA').click();
     if (await key('Continue anyway').count()) await key('Continue anyway').click();
     await page.waitForFunction(()=>!!brandProfileController.state.dnaDraft);
     assert.equal(r.db.brands[0].brand_core.brandDNA.avatar.imageUrl,'https://example.test/accepted.png');
-    await key('Save Brand DNA').click();await page.waitForFunction(()=>!brandProfileController.dirty());
-    await key('Brand Avatar').click();assert.equal(await page.locator('.profile-brand-avatar').getAttribute('src'),'https://example.test/accepted.png');await key('Regenerate Avatar').click();await page.waitForFunction(()=>!!brandProfileController.state.avatarDraft);assert.equal(r.db.brands[0].brand_core.brandDNA.avatar.imageUrl,'https://example.test/accepted.png');await key('Save Avatar').click();await page.waitForFunction(()=>!brandProfileController.dirty());
-    await key('Brand Assets').click();await page.locator('[data-profile-key=file]').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:png});await key('Upload logo').click();await page.waitForFunction(()=>brandProfileController.state.logo==='Logo saved');await key('Confirm and save Brand Profile').click();await page.waitForFunction(()=>!brandProfileController.busy());await page.locator('#home-nav-btn').click();assert.equal(await page.locator('#brand-leave-dialog').count(),0);
+    await key('Save Brand DNA').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
+    await key('Brand Avatar').click();assert.equal(await page.locator('.profile-brand-avatar').getAttribute('src'),'https://example.test/accepted.png');await key('Regenerate Avatar').click();await page.waitForFunction(()=>!!brandProfileController.state.avatarDraft);assert.equal(r.db.brands[0].brand_core.brandDNA.avatar.imageUrl,'https://example.test/accepted.png');await key('Save Avatar').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
+    await key('Brand Assets').click();await page.locator('[data-profile-key=file]').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:png});await key('Upload logo').click();await page.waitForFunction(()=>brandProfileController.state.logo==='Logo saved');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);await page.locator('#home-nav-btn').click();assert.equal(await page.locator('#brand-leave-dialog').count(),0);
     assert.equal(await page.locator('#workspace-brand-avatar img').getAttribute('src'),`/api/brands/${B}/logo?revision=1`);
     await page.reload();await page.waitForFunction(()=>typeof state!=='undefined'&&workspaceSidebarController);await context();await page.locator('#brand-core-nav-btn').click();await page.waitForFunction(B=>brandProfileController?.state.brand.id===B,B);
     assert.equal(await page.locator('.profile-logo img').getAttribute('src'),`/api/brands/${B}/logo?revision=1`);assert.equal(await page.evaluate(()=>brandProfileController.state.core.brandDNA.positioning),'Reviewed positioning');await openFullBrandProfile(page, 'Brand Avatar');assert.equal(await page.locator('.profile-brand-avatar').getAttribute('src'),'https://example.test/generated-avatar.png');

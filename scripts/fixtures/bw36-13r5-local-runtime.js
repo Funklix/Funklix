@@ -137,4 +137,11 @@ function runtime(options = {}) {
   function catalog() { return { contract: 'workspace_catalog_v1', workspaces: [{ id: W, name: 'Local Workspace', role: db.workspaceRole, revision: 1, brands: db.brands.map(b => ({ id: b.id, workspace_id: W, name: b.name, revision: b.revision, role: b.owner_email === EMAIL ? 'owner' : db.brandRole, logo_url: b.logo_object_path ? `/api/brands/${b.id}/logo?revision=${b.logo_revision}` : null, logo_revision: b.logo_revision })), boards: db.boards.map(b => ({ id: b.id, workspace_id: W, brand_id: b.brand_id, name: b.name, role: 'owner' })) }] }; }
   return { db, request, load, catalog, objects, logs, requests, storageRequests, events, png, seed, suggestions, setMissingSecret(value) { missingSecret = value; }, env };
 }
-module.exports = { runtime, W, B, D, I, EMAIL, now, png, clone };
+function logoWritePreview(input, existing = null) {
+  return {
+    changes: [{ path: '/logo', action: input.action, expected: { exists: !!existing, value: existing },
+      value: input.action === 'remove' ? null : 'selected image' }],
+    review_token: 'fixture-logo-review'
+  };
+}
+module.exports = { runtime, W, B, D, I, EMAIL, now, png, clone, logoWritePreview };

@@ -24,7 +24,7 @@ function runtime(){
   }
   return response(200,brand);
  };
- const session=profile.createSession({brand:structuredClone(brand),getContext:()=>context,fetchImpl,requestId:randomUUID,validateBrand:(b,id)=>b?.id===id&&Number.isSafeInteger(b.revision),confirmReview:async text=>{reviews.push(text);return true;},onSave(){},onLogo(){}});
+ const session=profile.createSession({brand:structuredClone(brand),getContext:()=>context,fetchImpl,requestId:randomUUID,validateBrand:(b,id)=>b?.id===id&&Number.isSafeInteger(b.revision),confirmReview:async (text, preview)=>{reviews.push({text, changes:preview.changes});return true;},onSave(){},onLogo(){}});
  return {session,context,requests,reviews,receipts,get brand(){return structuredClone(brand);},loseResponse(){loseResponse=true;}};
 }
 module.exports={runtime};

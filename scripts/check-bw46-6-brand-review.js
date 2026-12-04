@@ -77,7 +77,7 @@ async function fixture({confirm=()=>true,fail=false,readback=false,lostResponse=
  console.log('PASS response-loss retry reuses original command/token/receipt, including new module identities');
  // Unrelated callers still receive the legacy first argument and retain token/confirmation.
  const legacy=await fixture();const brand=legacy.session.state.brand;const command=writes.command(brand,{brand_core:{toneOfVoice:['Legacy replacement']}},W);let confirms=0,puts=0;
- const response=await writes.submit({brandId:B,command,pending:{},confirmReview:async(message,preview)=>{confirms++;assert(message.startsWith('Review these Brand changes:'));assert(message.includes('/brand_core/toneOfVoice'));assert(preview.review_token);return true;},fetchImpl:async(url,init)=>{if(init.method==='PUT')puts++;const res=await legacy.r.request(init.method,url,JSON.parse(init.body),undefined,init.headers);return {ok:res.statusCode<300,json:async()=>clone(res.body)};}});
+ const response=await writes.submit({brandId:B,command,pending:{},confirmReview:async(message,preview)=>{confirms++;assert.equal(message,'Review these Brand changes');assert(preview.changes.some(change=>change.path==='/brand_core/toneOfVoice'));assert(preview.review_token);return true;},fetchImpl:async(url,init)=>{if(init.method==='PUT')puts++;const res=await legacy.r.request(init.method,url,JSON.parse(init.body),undefined,init.headers);return {ok:res.statusCode<300,json:async()=>clone(res.body)};}});
  assert(response.response.ok);assert.equal(confirms,1);assert.equal(puts,1);
  console.log('PASS existing unrelated protected write confirmation behavior and server token');
 })().catch(e=>{console.error(e);process.exitCode=1;});
