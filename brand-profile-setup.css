@@ -1078,3 +1078,43 @@ figure.brand-dna-avatar-preview img {
     background: Canvas;
   }
 }
+
+.profile-consistency,
+.profile-consistency > section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.profile-consistency > button { justify-self: start; }
+.profile-consistency h5,
+.profile-consistency h6 { font-size: 1rem; margin: 0; }
+.profile-consistency .profile-proposal-comparison { grid-template-columns: minmax(0, 1fr); }
+.profile-consistency .profile-review-actions > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
+.profile-consistency input[type=checkbox] {
+  appearance: auto;
+  flex: 0 0 20px;
+  inline-size: 20px;
+  block-size: 20px;
+  min-height: 0;
+  accent-color: var(--profile-accent, var(--fk-color-primary-action));
+}
+.profile-consistency summary { min-height: 44px; align-content: center; cursor: pointer; }
+.profile-consistency blockquote { margin-inline: 0; }
+.profile-consistency [hidden] { display: none; }
+@media (max-width: 480px) {
+  .profile-consistency .profile-review-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .profile-consistency .profile-proposal { border-color: CanvasText; }
+  .profile-consistency :focus-visible { outline-color: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-consistency, .profile-consistency * { animation: none !important; transition: none !important; }
+}

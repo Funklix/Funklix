@@ -482,6 +482,17 @@ jobs:
         run: node scripts/check-bw49-1-brand-creation-browser.js
       - name: Check BW-49.4 Brand Creation entry and signed reviews
         run: node scripts/check-bw49-4-brand-reviews-browser.js
+      - name: Check BW-50.1 Brand DNA consistency and signed adoption
+        run: |
+          npm run check:bw50.1
+          npm run check:bw50.1:browser
+      - name: Preserve BW-50.1 Brand DNA consistency screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw50-1-brand-dna-consistency-postgres-${{ matrix.postgres }}
+          path: work/bw50-1/screenshots/
+          if-no-files-found: ignore
       - name: Preserve BW-49.4 Brand Creation screenshots
         if: always()
         uses: actions/upload-artifact@v4

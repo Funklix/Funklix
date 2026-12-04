@@ -1,4 +1,4 @@
-const {publicCore: publicProfileCore}=require('../../brand-enrichment-contract');
+const { adviceCore: publicProfileCore } = require('../_approved-brand-dna');
 'use strict';
 
 const { getSessionUser } = require('../_auth-session');
