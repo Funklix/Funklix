@@ -1,6 +1,8 @@
 'use strict';
 const { createHmac, createHash, timingSafeEqual, randomUUID } = require('crypto');
 const contract = require('../brand-write-contract');
+const enrichment = require('../brand-enrichment-contract');
+const { dnaFingerprint } = require('./_approved-brand-dna');
 
 function error(code, status = 422) { return Object.assign(new Error(code), { code, status }); }
 function signingKey() {
@@ -50,9 +52,16 @@ async function write({ db, user, brandId, input, token, discoveryId, preview = f
   if (!email) throw error('AUTHENTICATION_REQUIRED', 401);
   let command;
   try { command = contract.normalize(input); } catch (e) { throw error(e.code, e.code === 'WRITE_CONTRACT_REQUIRED' ? 428 : 422); }
+  const evidenceChange = command.changes.find(change => change.path === '/brand_core/' + enrichment.KEY);
+  const dnaDecisions = enrichment.consistencyFields.flatMap(key => {
+    const record = evidenceChange?.value?.fields?.[key];
+    return record?.origin === 'approved_brand_dna' && record.decision === 'accepted'
+      && !contract.equal(record, evidenceChange.expected.value?.fields?.[key]) ? [record] : [];
+  });
   let review = null, reviewFailure = null;
   try { review = preview ? null : verifyReview(token, email, brandId, command); }
   catch (failure) { reviewFailure = failure; }
+  if (!preview && dnaDecisions.length && !review && !reviewFailure) reviewFailure = error('DESTRUCTIVE_REVIEW_REQUIRED', 428);
   let client;
   try {
     client = await db.connect();
@@ -68,11 +77,16 @@ async function write({ db, user, brandId, input, token, discoveryId, preview = f
     }
     const result = (await client.query('SELECT brand_knowledge_private.write_brand($1,$2::uuid,$3::jsonb,$4::jsonb,$5) AS outcome', [email, brandId, JSON.stringify(command), review && JSON.stringify(review), preview])).rows[0]?.outcome;
     if (!result) throw error('BRAND_PROTECTION_UNAVAILABLE', 503);
+    if (preview && dnaDecisions.length && !result.replay) {
+      const fingerprint = dnaFingerprint(result.candidate?.brand_core);
+      if (!fingerprint || dnaDecisions.some(record => record.dnaFingerprint !== fingerprint)
+        || command.changes.some(change => /^\/brand_core\/brandDNA(?:\/|$)/.test(change.path))) throw error('STALE_UPDATE', 409);
+    }
     if (!preview && review && !result.replay && result.brand && contract.UUID.test(discoveryId || '')) {
       await require('./_brand-discovery').advance(client, result.brand, command, discoveryId);
     }
     await client.query('COMMIT');
-    if (preview) return { contract: contract.CONTRACT, changes: command.changes, requires_review: result.requires_review, review_token: signReview(proof(email, brandId, command)), expires_in: 300 };
+    if (preview) return { contract: contract.CONTRACT, changes: command.changes, requires_review: !!dnaDecisions.length || result.requires_review, review_token: signReview(proof(email, brandId, command)), expires_in: 300 };
     return result;
   } catch (e) { if (client) await client.query('ROLLBACK').catch(() => {}); throw mapError(e); }
   finally { client?.release(); }

@@ -1,6 +1,9 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BrandEnrichmentContract=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const VERSION='brand-enrichment/v1', KEY='_profileEvidence';
+  const consistencyIntent='dna_consistency';
+  const consistencyFields=Object.freeze(['values','toneOfVoice','messagingPillars','contentGuidelines','dosAndDonts','brandVoiceExamples']);
+  const consistencyKinds=Object.freeze(['aligned','potential_tension','opportunity','insufficient_evidence','no_improvement']);
   const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const text=(v,n=50000)=>typeof v==='string'&&v.length<=n;
   const list=v=>Array.isArray(v)&&v.length<=100&&v.every(x=>text(x,5000));
@@ -99,7 +102,11 @@
       }else next[key]=object(next[key])&&object(value)?{...next[key],...clone(value)}:clone(value);
     }
     const evidence=object(next[KEY])&&next[KEY].version===VERSION?next[KEY]:{version:VERSION,fields:{},inputs:{}};
-    const previousAcceptance=decision==='accepted'?undefined:acceptedRecord(evidence.fields[key]);
+    const prior=acceptedRecord(evidence.fields[key]);
+    // The durable canonical history retains older versions. Keep the prior
+    // accepted record visible when a DNA review adopts a replacement.
+    const previousAcceptance=decision==='accepted'
+      ? provenance.origin==='approved_brand_dna'&&prior&&Object.fromEntries(Object.entries(prior).filter(([part])=>part!=='previousAcceptance')) : prior;
     evidence.fields[key]={...clone(proposal),decision,proposedValue:clone(proposal.value),value:decision==='accepted'?clone(value):clone(proposal.value),
       userEdited:decision==='accepted'&&JSON.stringify(value)!==JSON.stringify(proposal.value),origin:provenance.origin,revision:draft.revision,
       ...(previousAcceptance?{previousAcceptance}:{})};
@@ -138,5 +145,5 @@
     }
     return {core:next,accepted,excluded};
   }
-  return Object.freeze({VERSION,KEY,onboardingFields,modules,sections,validators,valid,target,publicCore,url,outcome,outcomeLabels,isSuggestion,isReviewItem,sameValue,improvementValue,compatibleTarget,acceptedRecord,adopt,plan});
+  return Object.freeze({VERSION,KEY,consistencyIntent,consistencyFields,consistencyKinds,onboardingFields,modules,sections,validators,valid,target,publicCore,url,outcome,outcomeLabels,isSuggestion,isReviewItem,sameValue,improvementValue,compatibleTarget,acceptedRecord,adopt,plan});
 });

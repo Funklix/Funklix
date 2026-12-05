@@ -4,13 +4,16 @@ const {enrich,failure}=require('./_brand-enrichment');
 const {randomUUID}=require('crypto');
 const discovery=require('./_brand-discovery');
 const {validateWebsiteUrl}=require('./_website-url-policy');
+const {consistencyIntent}=require('../brand-enrichment-contract');
+const consistencyReview=require('./_brand-dna-consistency');
+const actorIdentity=Symbol('actorIdentity');
 // Only existing, fixed retrieval outcomes cross the public error boundary.
 const RETRIEVAL_STATUS={invalid_url:400,unsupported_scheme:400,credentials_not_allowed:400,invalid_host:400,port_not_allowed:400,unsafe_destination:400,
  dns_failed:502,http_error:502,retrieval_failed:502,timeout:504,request_cancelled:499,empty_content:422,robots_disallowed:422,
  unsupported_content_type:415,unsupported_encoding:415,invalid_encoding:422,response_too_large:413,decompressed_too_large:413,parse_limit:422,
  too_many_redirects:502,redirect_loop:502,invalid_redirect:502};
 const FAILURE_STATUS={...RETRIEVAL_STATUS,INVALID_INPUT:422,FIELD_REQUIRED:422,INVALID_DESCRIPTION:422,INVALID_ANSWERS:422,
- INVALID_CONTEXT:400,INPUT_TOO_LARGE:413,PERMISSION_DENIED:403,STALE_UPDATE:409,
+ INVALID_CONTEXT:400,INPUT_TOO_LARGE:413,PERMISSION_DENIED:403,STALE_UPDATE:409,APPROVED_DNA_REQUIRED:422,
  PROVIDER_NOT_CONFIGURED:503,PROVIDER_UNAVAILABLE:502,PROVIDER_AUTH_FAILED:502,PROVIDER_RATE_LIMITED:502,PROVIDER_CONTEXT_TOO_LARGE:502,PROVIDER_SCHEMA_REJECTED:502,
  PROVIDER_TIMEOUT:504,REQUEST_CANCELLED:499,INVALID_PROVIDER_RESPONSE:502,UNSUPPORTED_MODEL_RESPONSE:502,
  MODEL_RESPONSE_TRUNCATED:502,MODEL_RESPONSE_REFUSED:502,MODEL_RESPONSE_TOO_LARGE:502,INVALID_MODEL_JSON:502,INVALID_AI_OUTPUT:502,
@@ -20,7 +23,7 @@ async function authorize(input,user){
  const {getBrandAccess,isBrandId}=require('./_brand-access');
  const {pool}=require('./_brands-storage');
  const {validateIdentityRow,compareIdentityToSessionEmail}=require('./_app-identity');
- if(!isBrandId(input?.brandId)||!isBrandId(input?.workspaceId)||!Number.isSafeInteger(input.revision))throw failure('INVALID_CONTEXT',400);
+ if(!isBrandId(input?.brandId)||!isBrandId(input?.workspaceId)||!Number.isSafeInteger(input.revision)||input.revision<1)throw failure('INVALID_CONTEXT',400);
  const {brand,access}=await getBrandAccess(input.brandId,user);
  if(!brand||!access.canEditCanonicalBrand||brand.workspace_id!==input.workspaceId)throw failure('PERMISSION_DENIED',403);
  const email=user.email.trim().toLowerCase();
@@ -29,7 +32,7 @@ async function authorize(input,user){
  const membership=(await pool.query(`SELECT m.role,m.status FROM public.workspace_memberships m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.identity_id=$2 AND w.status='active'`,[input.workspaceId,identity.identityId])).rows[0];
  if(membership?.status!=='accepted'||!['owner','admin','member','viewer'].includes(membership.role))throw failure('PERMISSION_DENIED',403);
  if(Number(brand.revision)!==input.revision)throw failure('STALE_UPDATE',409);
- return brand;
+ return input.intent===consistencyIntent?{...brand,[actorIdentity]:identity.identityId}:brand;
 }
 function createHandler(deps={}){return async(req,res)=>{
  const requestId=randomUUID();
@@ -43,6 +46,7 @@ function createHandler(deps={}){return async(req,res)=>{
  const controller=new AbortController(),cancel=()=>controller.abort();req.once?.('aborted',cancel);res.once?.('close',cancel);
  let authorized=false, brand, identity, candidate, domain, retrieved;
  const onboarding=req.body?.discovery==='website-first';
+ const consistency=req.body?.intent===consistencyIntent;
  const startedAt=new Date();
  const persist=async (draft, research, issue, replace)=>{
    const project=discovery.projectRecord({draft,research,identity:identity||null,candidate,domain:domain||'',issue});
@@ -54,9 +58,17 @@ function createHandler(deps={}){return async(req,res)=>{
      return null;
    }
  };
- const checkAccess=()=> (deps.authorize||authorize)(req.body,user);
+ const checkAccess=async()=>{
+   const current=await (deps.authorize||authorize)(req.body,user);
+   if(consistency&&brand){
+     if(brand[actorIdentity]!==current[actorIdentity])throw failure('PERMISSION_DENIED',403);
+     if(!consistencyReview.sameAnalysisContext(brand,current))throw failure('STALE_UPDATE',409);
+   }
+   return current;
+ };
  try{
    if(Buffer.byteLength(JSON.stringify(req.body||{}))>1024*1024)throw failure('INPUT_TOO_LARGE',413);
+   if(consistency&&!consistencyReview.validRequest(req.body))throw failure('INVALID_INPUT');
    brand=await checkAccess();
    authorized=true;
    record('REQUEST_ACCEPTED');

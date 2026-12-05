@@ -192,7 +192,9 @@
     "check:bw36.22b3": "node scripts/check-bw36-22b3-living-signals.js",
     "check:bw38.1": "node scripts/check-bw38-1-sequential-scope.js && node scripts/check-bw38-1-sequential-assets.js",
     "check:bw38.2a": "node scripts/check-bw38-2a-marketing-goals.js",
-    "check:bw43": "node scripts/check-bw43-insights-browser.js && node scripts/check-bw43-native-zoom.js"
+    "check:bw43": "node scripts/check-bw43-insights-browser.js && node scripts/check-bw43-native-zoom.js",
+    "check:bw50.1": "node scripts/check-bw50-1-brand-dna-consistency.js",
+    "check:bw50.1:browser": "node scripts/check-bw50-1-brand-dna-consistency-browser.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",
