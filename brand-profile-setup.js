@@ -1067,7 +1067,8 @@
       brainDraft = { revision: input.revision, expected: clone(input.expected), revalidate: input.revalidate };
       state.core.valueProposition = input.value;
       state.builder = null;
-      state.section = 0;
+      state.section = FOUNDATION;
+      state.editField = 'valueProposition';
       changed();
       return true;
     }
