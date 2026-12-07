@@ -158,7 +158,7 @@ async function checkControllerCompatibility(){
   }
   assert.deepEqual(f.r.db.boards[0],snapshot,'no canonical save modifies Canvas snapshot');
   // Research coverage is text-only and follows EN/DE plus existing theme styles.
-  await key('Foundation').click();await key('Website').fill('https://northstar.example/');await p.locator('.profile-legacy-research').evaluate(n=>n.open=true);await key('Analyze website').click();await p.waitForFunction(()=>!brandProfileController.busy());
+  await openFullBrandProfile(p, 'Foundation');await (await revealProfileControl(key('Website'))).fill('https://northstar.example/');await p.locator('.profile-legacy-research').evaluate(n=>n.open=true);await key('Analyze website').click();await p.waitForFunction(()=>!brandProfileController.busy());
   for(const theme of ['light','dark'])for(const language of ['en','de']){
    await p.evaluate(({theme,language})=>{document.documentElement.dataset.theme=theme;state.uiLanguage=language;brandProfileController.render();},{theme,language});
    const details=p.locator('.guided-brand-profile details').filter({hasText:language==='de'?'Abdeckung der Website-Recherche':'Website research coverage'});await details.locator('summary').click();assert(await details.isVisible());assert((await details.textContent()).includes(language==='de'?'Nicht unterstützte Vorschlagsfelder wurden ausgeschlossen.':'Unsupported suggestion fields were excluded.'));assert((await details.textContent()).includes('→ https://example.test/'));assert.equal(await details.locator('script,iframe').count(),0);

@@ -3612,11 +3612,10 @@
       if (!step) renderProfileNavigation();
       else {
         const states = model.sections;
-        const sidebar = s.builder ? node('aside', '', container) : container;
-        if (s.builder) sidebar.className = 'profile-builder-sidebar';
+        const sidebar = node('aside', '', container); sidebar.className = 'profile-builder-sidebar';
         const nav = node('nav', '', sidebar); nav.className = 'profile-legacy-nav'; nav.setAttribute('aria-label', t('Brand Profile sections'));
-        const navBrowser = node('details', '', nav); navBrowser.className = 'profile-nav-browser'; navBrowser.dataset.disclosure = 'navigation-browser'; navBrowser.open = !s.builder && (!root.innerWidth || root.innerWidth > 768);
-        node('summary', t(s.builder ? 'Full Brand Profile' : 'Brand Profile sections'), navBrowser);
+        const navBrowser = node('details', '', nav); navBrowser.className = 'profile-nav-browser'; navBrowser.dataset.disclosure = 'navigation-browser';
+        node('summary', t('Full Brand Profile'), navBrowser);
         const groups = [ ['Overview', [0]], ['Brand Foundation', []], ['Audience & Positioning', [2,4]], ['Voice & Messaging', [3]], ['Brand Identity & AI', [1,5,6]], ['Knowledge & Workspace', [7,8,9,10]] ];
         const destinations = new Map();
         for (const [label, indices] of groups) {
@@ -3624,7 +3623,13 @@
           node('summary', t(label), group);
           if (!indices.length) {
             const link = node('a', t('Foundation & Founder Story'), group); link.href = '#profile-foundation'; link.dataset.profileKey = 'foundation-navigation';
-            link.addEventListener('click', event => { event.preventDefault(); goToProfile(FOUNDATION); const founder = container.querySelector('.profile-founder'); founder?.setAttribute('open', ''); founder?.scrollIntoView({block:'nearest'}); container.querySelector('[data-profile-key="Mission"]')?.focus(); });
+            link.addEventListener('click', event => {
+              event.preventDefault();
+              goToProfile(FOUNDATION);
+              const founder = container.querySelector('.profile-founder');
+              founder?.setAttribute('open', '');
+              founder?.querySelector('summary')?.focus();
+            });
           }
           for (const index of indices) destinations.set(index, group);
         }
@@ -3644,7 +3649,7 @@
           status.id = `brand-section-status-${index}`;
           status.hidden = true;
           b.setAttribute('aria-describedby', status.id);
-          b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false');
+          b.setAttribute('aria-current', 'false');
         });
       }
       const section = node('section', '', container); section.className = 'profile-section';
@@ -3880,7 +3885,6 @@
       [...container.querySelectorAll('details')].forEach((n, i) => {
         n.dataset.disclosure ||= n.className + ':' + (n.closest('[data-field]')?.dataset.field || n.querySelector('summary')?.textContent || i);
         if (expanded.has(n.dataset.disclosure) && n.dataset.keepOpen === undefined) n.open = expanded.get(n.dataset.disclosure);
-        if (n.className === 'profile-nav-browser' && !s.builder && root.innerWidth > 768) n.open = true;
       });
       function updateJourney(current) {
         updateNavigation(current);
