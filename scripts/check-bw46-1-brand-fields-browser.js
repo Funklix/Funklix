@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 // Actual forms -> protected HTTP handlers -> disposable SQL adapter -> reload.
 // SQL authorization/history is separately exercised by the PostgreSQL suites.
 const assert=require('node:assert/strict'),fs=require('node:fs');
@@ -53,9 +53,9 @@ async function checkControllerCompatibility(){
   await key('proposal-personas').click();await finishBrandProfileSave(p);
   assert.equal(f.r.db.brands[0].brand_core.personas[0].name,'Local audience');
   const controls=[
-   ['Overview','Brand name','/name','Northstar Edited'],['Overview','Website','/brand_core/brandAssets/domain','https://northstar.example/edited'],
-   ['Overview','Brand description','/brand_core/brandCore','Manually corrected website description'],['Overview','Value Proposition','/brand_core/valueProposition','Manually corrected benefit'],
-   ...['mission','vision','values','founder_story'].map(type=>['Overview',registry.getModuleDefinition(type).label,`/brand_core/customTiles/${type}/content`,'Edited '+type]),
+   ['Foundation','Brand name','/name','Northstar Edited'],['Foundation','Website','/brand_core/brandAssets/domain','https://northstar.example/edited'],
+   ['Foundation','Brand description','/brand_core/brandCore','Manually corrected website description'],['Foundation','Value Proposition','/brand_core/valueProposition','Manually corrected benefit'],
+   ...['mission','vision','values','founder_story'].map(type=>['Foundation',registry.getModuleDefinition(type).label,`/brand_core/customTiles/${type}/content`,'Edited '+type]),
    ['Audience','persona-0-name','/brand_core/personas/0/name','Corrected audience'],['Audience','persona-0-note','/brand_core/personas/0/note','Corrected need'],
    ...[['Tone of Voice','toneOfVoice'],['Key messages','messagingPillars'],['Content guidelines','contentGuidelines'],['Keywords','keywords']].map(([label,field])=>['Voice & Messaging',label,'/brand_core/'+field,'Edited '+field]),
    ...[['dosAndDonts-dos','dosAndDonts/dos'],['dosAndDonts-donts','dosAndDonts/donts'],['brandVoiceExamples-good','brandVoiceExamples/good'],['brandVoiceExamples-avoid','brandVoiceExamples/avoid']].map(([id,path])=>['Voice & Messaging',id,'/brand_core/'+path,'Edited '+id]),
@@ -68,10 +68,10 @@ async function checkControllerCompatibility(){
    assert.equal(await p.evaluate(()=>brandProfileController.state.dirty),false,await p.evaluate(()=>brandProfileController.state.message));
    await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
   }
-  for(const [section,id] of controls){await key(section).click();await key(id).fill(controls.find(c=>c[1]===id)[3]);}
+  for(const [section,id] of controls){await openFullBrandProfile(p, section);await revealProfileControl(key(id));await key(id).fill(controls.find(c=>c[1]===id)[3]);}
   await saveReload();
   for(const [section,id,path,value] of controls){
-   await key(section).click();assert.equal(await key(id).inputValue(),value,id+' stored and reloaded');
+   await openFullBrandProfile(p, section);assert.equal(await key(id).inputValue(),value,id+' stored and reloaded');
    const actual=get(f.r.db.brands[0],path);assert.deepEqual(actual,Array.isArray(actual)?[value]:value,path);
    results.push({path,editor:'guided',manualEditSaveReload:'pass',clear:'pending'});
   }
@@ -79,13 +79,13 @@ async function checkControllerCompatibility(){
   assert.deepEqual(f.r.db.brands[0].brand_core.customTiles.find(t=>t.moduleType==='founder_story').moduleData,original.brand_core.customTiles.find(t=>t.moduleType==='founder_story').moduleData);
   // Clearing required name is rejected visibly; all other ordinary guided fields
   // use their existing contract, including scalar archetype corrections.
-  await key('Overview').click();await key('Brand name').fill('');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
+  await openFullBrandProfile(p, 'Foundation');await revealProfileControl(key('Brand name'));await key('Brand name').fill('');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
   assert.match(await p.evaluate(()=>brandProfileController.state.message),/Brand name between/);await key('Brand name').fill('Northstar Edited');
-  for(const [section,id,path] of controls){if(path==='/name')continue;await key(section).click();await key(id).fill('');}
+  for(const [section,id,path] of controls){if(path==='/name')continue;await openFullBrandProfile(p, section);await revealProfileControl(key(id));await key(id).fill('');}
   await saveReload();
   for(const [section,id,path] of controls){
    if(path==='/name'){results.find(r=>r.path===path).clear='required-name validation pass';continue;}
-   await key(section).click();assert.equal(await key(id).inputValue(),'');const actual=get(f.r.db.brands[0],path);assert.deepEqual(actual,Array.isArray(actual)?[]:'',path+' cleared');results.find(r=>r.path===path).clear='pass';
+   await openFullBrandProfile(p, section);assert.equal(await key(id).inputValue(),'');const actual=get(f.r.db.brands[0],path);assert.deepEqual(actual,Array.isArray(actual)?[]:'',path+' cleared');results.find(r=>r.path===path).clear='pass';
   }
   // Canonical structured modules have no dedicated guided controls. Verify actual
   // advanced JSON editor input, protected save and forced reload for each leaf.
@@ -158,7 +158,7 @@ async function checkControllerCompatibility(){
   }
   assert.deepEqual(f.r.db.boards[0],snapshot,'no canonical save modifies Canvas snapshot');
   // Research coverage is text-only and follows EN/DE plus existing theme styles.
-  await key('Overview').click();await key('Website').fill('https://northstar.example/');await p.locator('.profile-legacy-research').evaluate(n=>n.open=true);await key('Analyze website').click();await p.waitForFunction(()=>!brandProfileController.busy());
+  await key('Foundation').click();await key('Website').fill('https://northstar.example/');await p.locator('.profile-legacy-research').evaluate(n=>n.open=true);await key('Analyze website').click();await p.waitForFunction(()=>!brandProfileController.busy());
   for(const theme of ['light','dark'])for(const language of ['en','de']){
    await p.evaluate(({theme,language})=>{document.documentElement.dataset.theme=theme;state.uiLanguage=language;brandProfileController.render();},{theme,language});
    const details=p.locator('.guided-brand-profile details').filter({hasText:language==='de'?'Abdeckung der Website-Recherche':'Website research coverage'});await details.locator('summary').click();assert(await details.isVisible());assert((await details.textContent()).includes(language==='de'?'Nicht unterstützte Vorschlagsfelder wurden ausgeschlossen.':'Unsupported suggestion fields were excluded.'));assert((await details.textContent()).includes('→ https://example.test/'));assert.equal(await details.locator('script,iframe').count(),0);

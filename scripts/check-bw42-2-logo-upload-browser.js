@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright-core');
 const {png,B}=require('./fixtures/bw36-13r5-local-runtime');
@@ -46,7 +46,7 @@ const {png,B}=require('./fixtures/bw36-13r5-local-runtime');
     const attempts=f.r.requests.filter(q=>q.method==='POST'&&q.path.endsWith('/logo'));
     assert.equal(attempts.length,3);assert.deepEqual(attempts[0].body,attempts[2].body);
     assert.equal(f.r.db.history.length,1,'One persisted logo transition after retry');
-    await key('Overview').click();await key('Brand name').fill('Disposable saved Brand');
+    await openFullBrandProfile(p, 'Foundation');await revealProfileControl(key('Brand name'));await key('Brand name').fill('Disposable saved Brand');
     await key('Confirm and save Brand Profile').click();await idle();
     assert.equal(f.r.db.brands[0].name,'Disposable saved Brand');
     assert.deepEqual(f.r.db.brands[0].brand_core,original,'Profile save preserves core and avatar');

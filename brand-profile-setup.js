@@ -10,7 +10,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
   const REVISION_CONFLICT = 'This Brand changed elsewhere. Your inputs are retained. Reload latest before retrying.';
-  const SECTIONS = ['Overview', 'Brand DNA', 'Audience', 'Voice & Messaging', 'Offers & Proof', 'Brand Assets', 'Brand Avatar', 'Brand Learnings', 'Team and permissions', 'Campaign Sync', 'Review'];
+  const SECTIONS = ['Overview', 'Brand DNA', 'Audience', 'Voice & Messaging', 'Offers & Proof', 'Brand Assets', 'Brand Avatar', 'Brand Learnings', 'Team and permissions', 'Campaign Sync', 'Review', 'Foundation'];
   const BUILDER = [
     ['discover', 'Discover', 'Start with your website or a short description.', 0],
     ['brand_foundation', 'Foundation', 'Define what you do, why it matters and what guides you.', 0],
@@ -21,6 +21,15 @@
     ['brand_avatar', 'Brand Avatar', 'Give your brand’s personality a face and bring it into your team’s world.', 6],
     ['review', 'Review & Continue', 'Review drafts or continue with what you have saved.', 10]
   ];
+  const FOUNDATION = SECTIONS.indexOf('Foundation');
+  const PROFILE_TOPICS = [0, FOUNDATION, 2, 4, 3, 5, 1, 6, 7, 8, 9, 10];
+  const PROFILE_CHAPTERS = { [FOUNDATION]: 'brand_foundation', 2: 'audience_offers', 3: 'voice_messaging', 5: 'brand_identity' };
+  const PROFILE_LABELS = { 2: 'Audience & Positioning', 5: 'Brand Identity & Assets' };
+  const PROFILE_DESTINATIONS = { discover: FOUNDATION, brand_foundation: FOUNDATION, audience_offers: 2,
+    voice_messaging: 3, brand_identity: 5, brand_dna: 1, brand_avatar: 6, review: 10 };
+  function profileSection(value) {
+    return SECTIONS.includes(value) ? value : Object.hasOwn(PROFILE_DESTINATIONS, value) ? SECTIONS[PROFILE_DESTINATIONS[value]] : null;
+  }
   const CREATION_PHASES = ['Meet your brand', 'Get to know your brand', 'Discover its DNA', 'Bring it to life', 'Create together'];
   const CREATION_INSIGHTS = [['brandCore', 'What you do'], ['valueProposition', 'The value you create'], ['personas', 'Who you serve']];
   const CREATION_TOPICS = [
@@ -211,7 +220,7 @@
       [acceptedAvatar(brand)?.imageUrl]
     ];
     // Learnings has its own review counts; it does not change Brand setup readiness.
-    return SECTIONS.filter(section => section !== 'Brand Learnings').map((section, index) => {
+    return SECTIONS.slice(0, FOUNDATION).filter(section => section !== 'Brand Learnings').map((section, index) => {
       const required = groups[index];
       const count = required?.filter(confirmedValue).length || 0;
       // Unaccepted DNA/Avatar information is partial, never complete.
@@ -285,7 +294,7 @@
     const state = {
       brand: options.brand, name: options.brand.name, core: clone(options.brand.brand_core),
       website: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '',
-      builder: initialStep?.[0] || (options.initialSection ? null : 'discover'), editField: null,
+      builder: initialStep?.[0] || null, editField: null,
       discovery: clone(options.pendingData?.discovery || null),
       creationPhase: options.creationJourney ? options.pendingData?.creationPhase ?? creationStart(options.brand) : null,
       creationResume: options.pendingData?.creationPhase ?? null,
@@ -294,7 +303,7 @@
       creationRescan: false, discoveryError: '', discovering: false,
       discoveryDraft: options.pendingData?.discoveryDraft === true, revisionConflict: false,
       research: clone(options.pendingData?.research || null), researchEntry: options.pendingData?.creationInput ? clone(options.pendingData.creationInput) : { domain: options.website || options.brand.brand_core?.brandAssets?.domain || options.brand.brand_core?.website || '', description: '', founderUrl: '' }, questions: null, questionByField: clone(options.pendingData?.questionByField || {}), laterFields: clone(options.pendingData?.laterFields || {}),
-      enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(options.initialSection)), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
+      enrichment: clone(options.pendingData?.enrichment || null), enrichmentEdits: clone(options.pendingData?.enrichmentEdits || {}), enrichmentEditErrors: clone(options.pendingData?.enrichmentEditErrors || {}), founderDraft: null, founderDraftBase: null, section: initialStep?.[3] ?? Math.max(0, SECTIONS.indexOf(profileSection(options.initialSection))), message: '', analysis: 'Not analyzed', logo: options.brand.logo_url ? 'Logo saved' : 'No logo yet. Initials are shown.',
       consistency: null,
       proposals: clone(options.pendingData?.proposals || {}), candidate: clone(options.pendingData?.candidate || null),
       dnaPreflight: null, dnaDraft: clone(options.pendingData?.dnaDraft || null), avatarDraft: clone(options.pendingData?.avatarDraft || null), avatarDirection: options.pendingData?.avatarDirection || '', file: options.pendingData?.file || null, fileData: options.pendingData?.fileData || null, syncRequired: false, reconciliationWarning: false, pending: '', deferred: false,
@@ -787,8 +796,8 @@
           if (discovery && !onboarding) {
             state.discoveryDraft = Object.values(incoming).some(enrichment.isSuggestion);
             const next = BUILDER.find(([id]) => enrichment.sections[id]?.some(key => enrichment.isReviewItem(incoming[key])));
-            state.builder = next?.[0] || 'brand_foundation';
-            state.section = next?.[3] ?? 0;
+            if (state.builder) state.builder = next?.[0] || 'brand_foundation';
+            state.section = PROFILE_DESTINATIONS[next?.[0]] ?? FOUNDATION;
           }
         } else {
           state.enrichment = { ...draft, fields: incoming };
@@ -1767,7 +1776,7 @@
       // Preserve the reusable BW-46.2 controller contract. The visible UI asks
       // users to review/discard actionable drafts before replacing them.
       if (input.action !== 'questions' && s.enrichment?.revision===s.brand.revision && Object.values(s.enrichment.fields || {}).some(enrichment.isReviewItem)) {
-        s.builder = transition?.guided ? 'review' : null; s.section = SECTIONS.indexOf('Review'); s.message = 'Review or discard the current draft before generating again.'; render(); return;
+        s.builder = transition?.guided && s.builder ? 'review' : null; s.section = SECTIONS.indexOf('Review'); s.message = 'Review or discard the current draft before generating again.'; render(); return;
       }
       void session.enrichProfile(input, transition);
     }
@@ -1825,7 +1834,7 @@
         || (Array.isArray(core.customTiles) && core.customTiles.some(tile => confirmedValue(tile.content) || confirmedValue(tile.moduleData?.founderStory)));
       // A creation-time website alone still gets the invitation. Other saved
       // profile content, including Foundation/Founder/DNA, comes first on return.
-      entry.open = guided || !populated;
+      entry.open = guided || !populated || !!s.researchEntry.description || !!s.researchEntry.founderUrl;
       node('summary', t(entry.open ? "Let's build your brand ✨" : 'Enrich your Brand Profile'), entry);
       node('p', t('Start with your website or tell us about your business. You can refine everything later.'), entry);
       const form = node('form', '', entry); form.className = 'profile-discovery-form';
@@ -1878,7 +1887,7 @@
         },
         onFailure: render,
         restoreFocus: () => { if (session.current()) container.querySelector('.profile-founder>summary')?.focus(); },
-        onSaved: () => { goToProfile(0); container.querySelector('.profile-founder>summary')?.focus(); }
+        onSaved: () => { goToProfile(FOUNDATION); container.querySelector('.profile-founder>summary')?.focus(); }
       });
     }
     function founderWorkspace(parent) {
@@ -1904,15 +1913,12 @@
       }
     }
     function editSavedField(key) {
-      if (s.builder && sectionForField(key)) { s.editField = key; goToBuilder(sectionForField(key), false); focusSavedEditor(key); return; }
-      const group = FIELDS[key]?.[0] || 'Foundation';
-      s.section = group === 'Foundation' ? 0 : SECTIONS.indexOf(group==='Brand Basics'?'Brand Assets':group);
-      render();
-      const card = [...container.querySelectorAll('.profile-field-card[data-field]')].find(node => node.dataset.field === key);
-      const input = card?.querySelector('textarea, input, [data-profile-key="Add audience"]');
-      if (input) input.focus();
-      else if (key==='personas' && card?.querySelector('summary')) card.querySelector('summary').focus();
-      else options.onAdvanced(session);
+      const chapter = sectionForField(key);
+      if (!chapter) { options.onAdvanced(session); return; }
+      s.editField = key;
+      if (s.builder) goToBuilder(chapter, false);
+      else goToProfile(PROFILE_DESTINATIONS[chapter], false);
+      focusSavedEditor(key);
     }
     function fields(section, parent, only = null) {
       let count = 0;
@@ -1943,7 +1949,13 @@
               const rest = { ...persona }; delete rest.name; delete rest.note; delete rest.description; readable(rest, card);
             } else readable(persona, card);
           });
-          if (!s.readOnly) button('Add audience', parent, () => { s.core[key].push({ name: '', note: '' }); s.dirty = true; render(); });
+          if (!s.readOnly) button('Add audience', parent, () => {
+            const index = s.core[key].length;
+            s.core[key].push({ name: '', note: '' });
+            s.editField = key;
+            render();
+            container.querySelector('[data-profile-key="persona-'+index+'-name"]')?.focus();
+          });
         } else if (type === 'rules' || type === 'examples') {
           node('h4', t(label), parent);
           if (!object(s.core[key])) { readable(s.core[key], parent); parent = destination; continue; }
@@ -1982,20 +1994,22 @@
       if (section === 'Offers & Proof' && meaningful(s.core.valueProposition)) { count++; node('h4', t('Value Proposition'), parent); readable(s.core.valueProposition, parent); }
       if (!count && !only) node('p', t('No information in this section yet. Existing knowledge modules remain available in advanced options.'), parent);
     }
-    function logo(parent, { showCandidate = true } = {}) {
+    function logo(parent, { showCandidate = true, candidateOnly = false } = {}) {
       const status = node('p', t(s.logo), parent); status.setAttribute('role', 'status');
       if (s.readOnly) return;
-      if (!fileInput) {
-        fileInput = node('input'); fileInput.type = 'file'; fileInput.accept = 'image/png,image/jpeg,image/webp,image/gif'; fileInput.dataset.profileKey = 'file';
-        fileInput.addEventListener('change', () => { void session.chooseFile(fileInput.files?.[0]); });
+      if (!candidateOnly) {
+        if (!fileInput) {
+          fileInput = node('input'); fileInput.type = 'file'; fileInput.accept = 'image/png,image/jpeg,image/webp,image/gif'; fileInput.dataset.profileKey = 'file';
+          fileInput.addEventListener('change', () => { void session.chooseFile(fileInput.files?.[0]); });
+        }
+        fileInput.disabled = !!s.pending || !!s.returning;
+        if (!s.file) fileInput.value = '';
+        node('label', t('Choose logo file'), parent).append(fileInput);
+        if (s.file) node('p', s.file.name, parent);
+        if (s.fileData) { const img = node('img', '', parent); img.className = 'profile-logo-candidate'; img.alt = t('Local logo preview'); img.src = `data:${s.fileData.mime};base64,${s.fileData.base64}`; }
+        const upload = button(s.brand.logo_url ? 'Change logo' : 'Upload logo', parent, () => { void session.upload(); }); upload.disabled ||= !s.fileData;
+        if (s.brand.logo_url) button('Remove logo', parent, () => { void session.removeLogo(); });
       }
-      fileInput.disabled = !!s.pending || !!s.returning;
-      if (!s.file) fileInput.value = '';
-      node('label', t('Choose logo file'), parent).append(fileInput);
-      if (s.file) node('p', s.file.name, parent);
-      if (s.fileData) { const img = node('img', '', parent); img.className = 'profile-logo-candidate'; img.alt = t('Local logo preview'); img.src = `data:${s.fileData.mime};base64,${s.fileData.base64}`; }
-      const upload = button(s.brand.logo_url ? 'Change logo' : 'Upload logo', parent, () => { void session.upload(); }); upload.disabled ||= !s.fileData;
-      if (s.brand.logo_url) button('Remove logo', parent, () => { void session.removeLogo(); });
       if (showCandidate && s.candidate) {
         const img = node('img', '', parent); img.className = 'profile-logo-candidate'; img.alt = t('Suggested logo'); img.src = `data:${s.candidate.mime_type};base64,${s.candidate.image_base64}`;
         const use = button('Use this logo', parent, () => { void session.useLogo(); }); use.disabled ||= s.brand.logo_source === 'uploaded';
@@ -2114,14 +2128,14 @@
       goToBuilder(sectionForField(key), false);
       container.querySelector('#profile-builder-field-'+key)?.focus();
     }
-    function goToProfile(index) {
+    function goToProfile(index, focus = true) {
       s.creationResume = s.creationPhase ?? s.creationResume;
       s.creationPhase = null;
       s.builder = null;
       s.section = index;
       s.questions = null;
       render();
-      container.querySelector('[data-section-title]')?.focus();
+      if (focus) container.querySelector('[data-section-title]')?.focus();
     }
     function focusSavedEditor(key) {
       const editor = container.querySelector('[data-disclosure="builder-edit:'+key+'"]');
@@ -2339,9 +2353,15 @@
         container.querySelector('[data-profile-key="questions-'+key+'"]')?.focus();
       }, 'skip-question-'+key);
     }
-    function renderBuilderFields(step, section, model) {
+    function renderBuilderFields(step, section, model, profile = false) {
       const toolbar = node('div', '', section);
       toolbar.className = 'profile-builder-tools';
+      const tools = profile ? node('details', '', toolbar) : toolbar;
+      if (profile) {
+        tools.dataset.disclosure = 'section-assistance:'+step;
+        tools.hidden = s.readOnly;
+        node('summary', t('Section assistance'), tools);
+      }
       if (s.pending === 'Preparing enrichment draft…' && !s.enrichmentField) {
         const progress = node('p', t(s.pending), toolbar);
         progress.setAttribute('role', 'status');
@@ -2353,11 +2373,11 @@
       const results = keys.filter(key => s.enrichment?.fields[key]);
       const targets = generatable.filter(key => !enrichment.isReviewItem(activeDraft?.fields[key]));
       if (!s.readOnly && generatable.length) {
-        const generate = button('Generate suggestions for this section', toolbar, () => {
+        const generate = button('Generate suggestions for this section', tools, () => {
           void session.enrichProfile({ action: 'draft', section: step, targetFields: targets, intent: 'improve' }, { guided: true });
         }, 'generate-section-enrichment');
         generate.disabled ||= !targets.length;
-        if (targets.length !== generatable.length) node('p', t('Current drafts stay available while you work on other fields.'), toolbar);
+        if (targets.length !== generatable.length) node('p', t('Current drafts stay available while you work on other fields.'), tools);
       }
       const plan = session.enrichmentPlan(step);
       const hasReview = results.some(key => enrichment.isReviewItem(s.enrichment.fields[key]));
@@ -2391,19 +2411,24 @@
         const card = node('article', '', cards);
         card.className = 'profile-builder-field';
         card.dataset.builderField = entry.key;
-        if (nextField === entry) card.classList.add('profile-builder-field-next');
+        if (!profile && nextField === entry) card.classList.add('profile-builder-field-next');
         const heading = node('div', '', card);
         heading.className = 'profile-builder-field-heading';
         const fieldTitle = node('h4', enrichmentLabel(entry.key), heading);
         fieldTitle.id = 'profile-builder-field-'+entry.key;
         fieldTitle.tabIndex = -1;
         card.setAttribute('aria-labelledby', fieldTitle.id);
-        node('div', '', heading).className = 'profile-builder-statuses';
-        renderBuilderField(entry, card, plan, refreshEligibility);
+        const statuses = node('div', '', heading); statuses.className = 'profile-builder-statuses';
+        if (profile) {
+          if (entry.saved) node('span', t(entry.confirmed ? 'User-confirmed' : 'Saved'), statuses).className = 'profile-field-status';
+          if (entry.draft || entry.attention) showJourneyState(node('span', '', statuses), entry.attention ? 'attention' : 'draft');
+          if (entry.unsaved) node('span', t('Unsaved changes'), statuses);
+        }
+        renderBuilderField(entry, card, plan, refreshEligibility, false, profile);
       }
       s.editField = null;
       refreshEligibility();
-      if (step === 'audience_offers' || step === 'brand_identity') renderBuilderDestinations(step, section);
+      if (!profile && (step === 'audience_offers' || step === 'brand_identity')) renderBuilderDestinations(step, section);
     }
     function refreshFieldEligibility(key, section, plan) {
       const accept = section.querySelector('[data-profile-key="accept-enrichment-'+key+'"]');
@@ -2415,7 +2440,7 @@
         feedback.hidden = !reason;
       }
     }
-    function renderBuilderField(entry, card, plan, refreshEligibility, focused = false) {
+    function renderBuilderField(entry, card, plan, refreshEligibility, focused = false, profile = false) {
       const { key, chapter: step, value, saved: populated, accepted, current, unsaved } = entry;
       const record = s.brand.brand_core[enrichment.KEY]?.fields?.[key];
       const field = s.enrichment?.fields[key];
@@ -2448,12 +2473,19 @@
         button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
       }
       fieldEnrichmentFeedback(key, card);
-      if (!(focused && s.readOnly) && field && (enrichment.isReviewItem(field) || activeDraft)) {
+      if (!s.readOnly && field && (enrichment.isReviewItem(field) || activeDraft)) {
         renderDraftField([key,field], card, true, plan, refreshEligibility, true);
       }
-      if (enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
+      if (!s.readOnly && enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
       if (focused && s.readOnly) return;
-      const coaching = node('div', '', card);
+      const assistance = profile ? node('details', '', card) : card;
+      if (profile) {
+        assistance.dataset.disclosure = 'profile-assistance:'+key;
+        assistance.open = s.questions?.field === key;
+        if (assistance.open) assistance.dataset.keepOpen = '';
+        node('summary', t('Field assistance'), assistance).dataset.profileKey = 'assistance-'+key;
+      }
+      const coaching = node('div', '', assistance);
       coaching.className = 'profile-field-coaching';
       const [explanation, reflection] = FIELD_COACHING[key];
       for (const [action, copy] of [['Explain it', explanation], ['Challenge this', reflection]]) {
@@ -2464,7 +2496,7 @@
         node('p', t(copy), info);
       }
       if (s.readOnly) return;
-      const actions = node('div', '', card);
+      const actions = node('div', '', assistance);
       actions.className = 'profile-review-actions';
       if (!entry.supported) {
         button('Edit in Advanced options', actions, () => options.onAdvanced(session), 'builder-advanced-'+key);
@@ -2487,7 +2519,7 @@
         else void session.enrichProfile({ ...scope, action: 'questions', field: key }, { guided: true });
       }, 'questions-'+key);
       if (!field && !deferred) button('Complete later', actions, () => { s.laterFields[key] = true; render(); }, 'later-'+key);
-      renderBuilderQuestion(key, card, scope, canImprove);
+      renderBuilderQuestion(key, assistance, scope, canImprove);
     }
     function renderBuilderDestinations(step, section) {
       const panel = node('aside', '', section);
@@ -2501,7 +2533,7 @@
         button('Advanced options', links, () => options.onAdvanced(session), 'builder-open-knowledge');
       } else {
         button('Founder Story', links, () => {
-          goToProfile(0);
+          goToProfile(FOUNDATION);
           const founder = container.querySelector('.profile-founder');
           if (founder) {
             founder.open = true;
@@ -2776,7 +2808,7 @@
       const inCreation = s.creationPhase === 2;
       const { dna } = model;
       const progress = model.chapters.brand_dna;
-      if (s.dnaDraft && (!inCreation || !s.readOnly)) {
+      if (s.dnaDraft && !s.readOnly) {
         const draft = renderDnaResult(section, s.dnaDraft, 'draft', inCreation);
         if (draft) {
           const reflection = node('details', '', draft); reflection.dataset.disclosure = 'journey-dna-reflection';
@@ -2791,6 +2823,12 @@
         }
       }
       renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved', inCreation);
+      if (!inCreation && !s.builder && !s.readOnly && !s.dnaDraft && dna) {
+        const edit = node('details', '', section);
+        edit.dataset.disclosure = 'edit-saved-dna';
+        node('summary', t('Edit saved Brand DNA'), edit);
+        renderDnaFields(s.core.brandDNA, edit);
+      }
       renderConsistency(section);
       if (s.personalityErrors.dna && s.personalityErrors.dna !== s.message && !progress.stale) node('p', t(s.personalityErrors.dna), section);
       const inputs = node('section', '', section); inputs.className = 'profile-personality-inputs';
@@ -2871,7 +2909,7 @@
       const progress = model.chapters.brand_avatar;
       const canGenerate = avatarCanGenerate(dna);
       const stage = node('div', '', section); stage.className = 'profile-avatar-stage';
-      for (const [value, draft] of [[s.avatarDraft, true], [avatar, false]]) {
+      for (const [value, draft] of [[!s.readOnly && s.avatarDraft, true], [avatar, false]]) {
         if (!value) continue;
         const result = node('article', '', stage); result.className = 'profile-personality-result';
         result.dataset.avatarResult = draft ? 'draft' : 'approved';
@@ -2890,7 +2928,10 @@
         node('p', t(dna?.userApproved === true ? 'Add a primary archetype to your saved Brand DNA before creating an avatar.'
           : 'Discover and approve your brand’s personality to create its avatar.'), actions);
         showJourneyState(node('p', '', actions), model.chapters.brand_dna.status);
-        button('Open Brand DNA chapter', actions, () => goToBuilder('brand_dna'), 'avatar-open-dna');
+        button(s.builder ? 'Open Brand DNA chapter' : 'Open Brand DNA', actions, () => {
+          if (s.builder || s.creationPhase !== null) goToBuilder('brand_dna');
+          else goToProfile(1);
+        }, 'avatar-open-dna');
       } else {
         const names = [dna.primaryArchetype, dna.secondaryArchetype].filter(name => typeof name === 'string' && name.trim()).map(t).join(' · ');
         node('h4', t('Your approved Brand DNA'), actions);
@@ -3396,6 +3437,131 @@
       else if (!s.pending && (focusedTitle || focused || lastFocusKey)) { title.focus({ preventScroll: true }); lastFocusKey = null; }
       else if (s.pending && s.discovering && doc.activeElement === doc.body) container.querySelector('[data-profile-key="creation-cancel-research"]')?.focus();
     }
+    function renderProfileNavigation() {
+      const nav = node('nav', '', container);
+      nav.className = 'profile-topic-nav';
+      nav.setAttribute('aria-label', t('Brand Profile sections'));
+      const label = node('label', t('Brand Profile sections'), nav);
+      label.className = 'profile-topic-picker';
+      const select = node('select', '', label);
+      select.dataset.profileKey = 'profile-topic-picker';
+      select.disabled = !!s.pending || !!s.returning;
+      const list = node('ul', '', nav);
+      for (const index of PROFILE_TOPICS) {
+        const key = SECTIONS[index];
+        const name = PROFILE_LABELS[index] || key;
+        const option = node('option', t(name), select);
+        option.value = String(index);
+        const item = node('li', '', list);
+        const link = button(name, item, () => goToProfile(index), key);
+        if (index === s.section) link.setAttribute('aria-current', 'location');
+      }
+      select.value = String(s.section);
+      select.addEventListener('change', () => goToProfile(Number(select.value)));
+    }
+
+    function pendingProfileReviews(model) {
+      return !!(model.drafts || s.revisionConflict || s.syncRequired || s.reconciliationWarning
+        || model.fields.some(field => field.attention && (s.enrichment?.fields[field.key] || s.proposalErrors[field.key]))
+        || Object.keys(s.proposals).length || Object.values(s.enrichment?.fields || {}).some(enrichment.isReviewItem));
+    }
+
+    function renderProfileOverview(section, model) {
+      const core = s.brand.brand_core;
+      const cards = node('div', '', section);
+      cards.className = 'profile-overview-grid';
+      function card(label) {
+        const item = node('article', '', cards);
+        node('h4', t(label), item);
+        return item;
+      }
+      function openTopic(item, index, field) {
+        const open = () => {
+          goToProfile(index, !field);
+          if (field) container.querySelector('#profile-builder-field-'+field.key)?.focus();
+        };
+        const actions = node('div', '', item);
+        const action = button(index === 1 ? 'Open Brand DNA' : index === 6 ? 'Open Brand Avatar' : 'Open topic',
+          actions, open, 'overview-open-'+(field?.key || index));
+        if (field) action.setAttribute('aria-label', t('Open topic')+' · '+t(field.label));
+      }
+      for (const [key, label] of CREATION_INSIGHTS) {
+        const field = model.fields.find(field => field.key === key);
+        if (!field?.saved) continue;
+        const item = card(label);
+        node('p', t(field.confirmed ? 'User-confirmed' : 'Saved'), item);
+        if (key === 'personas' && Array.isArray(field.value)) {
+          const names = field.value.map(persona => persona?.name).filter(name => typeof name === 'string' && name.trim()).join(' · ');
+          if (names && names.length <= 180) node('p', names, item);
+        }
+        if (typeof field.value === 'string' && field.value.length <= 180) node('p', field.value, item);
+        else {
+          const value = node('details', '', item);
+          node('summary', t('View saved value'), value);
+          readable(field.value, value);
+        }
+        openTopic(item, PROFILE_DESTINATIONS[field.chapter], { key, label });
+      }
+      if (!cards.children.length && !model.chapters.brand_dna.approved && !model.avatar) {
+        const empty = card('Start with your brand');
+        node('p', t(s.readOnly ? 'No Brand summary has been saved yet.'
+          : 'Explore your brand to get started, or add what you already know in Foundation.'), empty);
+        button('Open Foundation', empty, () => goToProfile(FOUNDATION), 'overview-open-foundation');
+      }
+      const dna = card('Brand DNA');
+      const approved = model.chapters.brand_dna.approved;
+      const archetypes = [model.dna?.primaryArchetype, model.dna?.secondaryArchetype].filter(value => typeof value === 'string' && value.trim());
+      node('p', t(approved ? 'Approved' : 'Review and approve your Brand DNA.'), dna);
+      if (approved && archetypes.length) node('p', archetypes.map(t).join(' · '), dna);
+      if (approved && typeof model.dna.personality === 'string' && model.dna.personality.trim()) {
+        const description = node('details', '', dna);
+        node('summary', t('Brand personality'), description);
+        readable(model.dna.personality, description);
+      }
+      openTopic(dna, 1);
+      const avatar = card('Brand Avatar');
+      if (model.avatar) {
+        node('p', t('Approved'), avatar);
+        const portrait = node('div', '', avatar); portrait.className = 'profile-overview-portrait';
+        renderJourneyAvatarImage(portrait, model.avatar, { compact: true });
+      } else {
+        node('p', t(!s.readOnly && s.avatarDraft ? 'Draft to review'
+          : avatarCanGenerate(core.brandDNA) ? 'Create a portrait from your approved Brand DNA.'
+          : 'Approve Brand DNA to create a portrait.'), avatar);
+      }
+      openTopic(avatar, 6);
+      if (pendingProfileReviews(model)) {
+        const attention = node('aside', '', section);
+        attention.className = 'profile-overview-attention';
+        node('h4', t('Review'), attention);
+        node('p', t('There are drafts or changes to review.'), attention);
+        button('Open review', attention, () => goToProfile(10), 'overview-open-review');
+      }
+    }
+
+    function renderProfileFoundation(section, model) {
+      const basics = node('details', '', section);
+      basics.dataset.disclosure = 'foundation-basics';
+      node('summary', t('Brand Basics'), basics);
+      textField('Brand name', s.name, basics, value => { s.name = value; });
+      textField('Website', s.website, basics, value => {
+        s.website = value; s.proposals = {}; s.candidate = null; s.analysis = 'Not analyzed'; s.research = null;
+      });
+      renderBuilderFields('brand_foundation', section, model, true);
+      fields('Foundation', section, 'founder_story');
+      researchEntry(section);
+      if (!s.readOnly) {
+        const legacy = node('details', '', section);
+        legacy.className = 'profile-legacy-research'; legacy.dataset.disclosure = 'legacy-website-tools';
+        node('summary', t('Legacy website tools'), legacy);
+        node('p', t('Legacy website analysis may save empty fields automatically. Use Research my brand for reviewed drafts.'), legacy);
+        button('Analyze website', legacy, () => { void session.analyze(); });
+        button('Prepare enrichment draft', legacy, () => {
+          requestEnrichment({description:s.core.brandCore || '', ...(s.website.trim() ? {domainUrl:s.website} : {})});
+        });
+      }
+    }
+
     function render() {
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
       const focusedTitle = doc.activeElement && container.querySelector('[data-section-title]') === doc.activeElement;
@@ -3407,6 +3573,7 @@
       container.classList.add('guided-brand-profile');
       container.classList.toggle('profile-builder-active', !!s.builder && s.creationPhase === null); container.setAttribute('aria-busy', String(!!s.pending && s.creationPhase === null));
       container.classList.toggle('profile-creation-active', s.creationPhase !== null);
+      container.classList.toggle('profile-topics-active', !s.builder && s.creationPhase === null);
       if (s.creationPhase !== null) {
         renderCreation(expanded, focused, focusedTitle);
         return;
@@ -3415,72 +3582,70 @@
       const model = journeyState();
       const header = node('section', '', container); header.className = 'profile-header';
       const mark = node('div', '', header); mark.className = 'profile-logo'; root.FunklixBrandLogo.render(mark, s.brand, { label: t('Brand logo') });
-      const identity = node('div', '', header); identity.className = 'profile-identity'; node('h3', `${t('Brand Profile')} – ${s.brand.name}`, identity);
-      const domain = s.brand.brand_core?.brandAssets?.domain || s.brand.brand_core?.website;
-      const site = node('p', domain || t('No saved website yet'), identity); site.className = 'profile-website';
+      const identity = node('div', '', header); identity.className = 'profile-identity';
+      node('p', t('Brand Profile'), identity).className = 'profile-header-label';
+      node('h3', s.brand.name, identity);
+      const domain = savedWebsite(s.brand);
+      if (domain) {
+        const site = node('p', domain, identity); site.className = 'profile-website';
+      }
       const draftSite = node('p', '', identity); draftSite.className = 'profile-website-draft';
       updateWebsiteDraft = () => {
         const entered = s.researchEntry.domain.trim();
-        draftSite.textContent = entered && normalizedSite(entered) !== normalizedSite(domain || '') ? t('Research website (not saved):') + ' ' + entered : '';
+        draftSite.textContent = entered && normalizedSite(entered) !== normalizedSite(domain) ? t('Research website (not saved):') + ' ' + entered : '';
         draftSite.hidden = !draftSite.textContent;
       };
       function normalizedSite(value) { try { return website(value); } catch { return value; } }
       updateWebsiteDraft();
+      const statuses = node('ul', '', identity);
+      statuses.className = 'profile-header-statuses';
+      if (model.chapters.brand_dna.approved) node('li', t('Brand DNA approved'), statuses);
+      if (model.avatar) node('li', t('Brand Avatar approved'), statuses);
+      if (s.readOnly) node('li', t('Your access is read-only'), statuses);
+      statuses.hidden = !statuses.children.length;
       const creation = creationEntry(s.brand, s.creationResume);
-      if (s.readOnly) creation.action = 'View Brand Creation';
-      const entry = node('section', '', identity);
-      entry.className = 'profile-creation-link';
-      node('h4', t('Brand Creation'), entry);
-      node('p', t('Discover your brand, shape its DNA and create its Avatar.'), entry);
-      node('p', t(creation.status), entry).className = 'profile-creation-link-status';
-      const openCreation = button(creation.action, entry, () => goToCreation(creation.phase), 'open-brand-creation');
-      openCreation.className = 'fk-btn fk-btn-primary';
-      if (!step) {
-        const detailed = button('Detailed Brand Journey', identity, () => goToBuilder('discover'), 'open-guided-builder');
-        detailed.className = 'fk-btn fk-btn-ghost profile-legacy-journey';
-      }
-      const states = model.sections;
-      if (!s.builder) {
-        const coverage = node('div', '', header); coverage.className = 'profile-coverage';
-        node('strong', t('Profile coverage'), coverage);
-        renderCoverage(coverage)(model);
-      }
+      const openCreation = button(s.readOnly ? 'View Brand Creation' : 'Explore your brand', header,
+        () => goToCreation(creation.phase), 'open-brand-creation');
+      openCreation.className = 'fk-btn fk-btn-primary profile-explore';
       const updateNavigation = step && renderBuilderNavigation(container);
-      if (s.readOnly) node('p', t('Your access is read-only'), container);
-      const sidebar = s.builder ? node('aside', '', container) : container;
-      if (s.builder) sidebar.className = 'profile-builder-sidebar';
-      const nav = node('nav', '', sidebar); nav.className = 'profile-legacy-nav'; nav.setAttribute('aria-label', t('Brand Profile sections'));
-      const navBrowser = node('details', '', nav); navBrowser.className = 'profile-nav-browser'; navBrowser.dataset.disclosure = 'navigation-browser'; navBrowser.open = !s.builder && (!root.innerWidth || root.innerWidth > 768);
-      node('summary', t(s.builder ? 'Full Brand Profile' : 'Brand Profile sections'), navBrowser);
-      const groups = [ ['Overview', [0]], ['Brand Foundation', []], ['Audience & Positioning', [2,4]], ['Voice & Messaging', [3]], ['Brand Identity & AI', [1,5,6]], ['Knowledge & Workspace', [7,8,9,10]] ];
-      const destinations = new Map();
-      for (const [label, indices] of groups) {
-        const group = node('details', '', navBrowser); group.className = 'profile-nav-group'; group.dataset.disclosure = 'navigation-group:'+label; group.open = true;
-        node('summary', t(label), group);
-        if (!indices.length) {
-          const link = node('a', t('Foundation & Founder Story'), group); link.href = '#profile-foundation'; link.dataset.profileKey = 'foundation-navigation';
-          link.addEventListener('click', event => { event.preventDefault(); goToProfile(0); const founder = container.querySelector('.profile-founder'); founder?.setAttribute('open', ''); founder?.scrollIntoView({block:'nearest'}); container.querySelector('[data-profile-key="Mission"]')?.focus(); });
+      if (!step) renderProfileNavigation();
+      else {
+        const states = model.sections;
+        const sidebar = s.builder ? node('aside', '', container) : container;
+        if (s.builder) sidebar.className = 'profile-builder-sidebar';
+        const nav = node('nav', '', sidebar); nav.className = 'profile-legacy-nav'; nav.setAttribute('aria-label', t('Brand Profile sections'));
+        const navBrowser = node('details', '', nav); navBrowser.className = 'profile-nav-browser'; navBrowser.dataset.disclosure = 'navigation-browser'; navBrowser.open = !s.builder && (!root.innerWidth || root.innerWidth > 768);
+        node('summary', t(s.builder ? 'Full Brand Profile' : 'Brand Profile sections'), navBrowser);
+        const groups = [ ['Overview', [0]], ['Brand Foundation', []], ['Audience & Positioning', [2,4]], ['Voice & Messaging', [3]], ['Brand Identity & AI', [1,5,6]], ['Knowledge & Workspace', [7,8,9,10]] ];
+        const destinations = new Map();
+        for (const [label, indices] of groups) {
+          const group = node('details', '', navBrowser); group.className = 'profile-nav-group'; group.dataset.disclosure = 'navigation-group:'+label; group.open = true;
+          node('summary', t(label), group);
+          if (!indices.length) {
+            const link = node('a', t('Foundation & Founder Story'), group); link.href = '#profile-foundation'; link.dataset.profileKey = 'foundation-navigation';
+            link.addEventListener('click', event => { event.preventDefault(); goToProfile(FOUNDATION); const founder = container.querySelector('.profile-founder'); founder?.setAttribute('open', ''); founder?.scrollIntoView({block:'nearest'}); container.querySelector('[data-profile-key="Mission"]')?.focus(); });
+          }
+          for (const index of indices) destinations.set(index, group);
         }
-        for (const index of indices) destinations.set(index, group);
+        SECTIONS.slice(0, FOUNDATION).forEach((key, index) => {
+          const destination = destinations.get(index);
+          const b = button(key, destination, () => goToProfile(index));
+          if (key === 'Brand Learnings') b.textContent = 'Learnings';
+          sectionIcon(index, b);
+          const value = states[index];
+          const [icon, label] = JOURNEY_STATES[value] || ['–', STATUS.neutral];
+          b.dataset.readiness = !value ? 'neutral' : ['complete', 'approved', 'reviewClear'].includes(value) ? 'complete'
+            : ['explore', 'optionalChapter', 'dnaReady', 'avatarReady', 'avatarBlocked', 'reviewOpen'].includes(value) ? 'empty' : 'partial';
+          b.dataset.statusIcon = icon;
+          b.title = `${t(key)}: ${t(label)}`;
+          b.setAttribute('aria-label', t(key));
+          const status = node('span', t(label), destination);
+          status.id = `brand-section-status-${index}`;
+          status.hidden = true;
+          b.setAttribute('aria-describedby', status.id);
+          b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false');
+        });
       }
-      SECTIONS.forEach((key, index) => {
-        const destination = destinations.get(index);
-        const b = button(key, destination, () => goToProfile(index));
-        if (key === 'Brand Learnings') b.textContent = 'Learnings';
-        sectionIcon(index, b);
-        const value = states[index];
-        const [icon, label] = JOURNEY_STATES[value] || ['–', STATUS.neutral];
-        b.dataset.readiness = !value ? 'neutral' : ['complete', 'approved', 'reviewClear'].includes(value) ? 'complete'
-          : ['explore', 'optionalChapter', 'dnaReady', 'avatarReady', 'avatarBlocked', 'reviewOpen'].includes(value) ? 'empty' : 'partial';
-        b.dataset.statusIcon = icon;
-        b.title = `${t(key)}: ${t(label)}`;
-        b.setAttribute('aria-label', t(key));
-        const status = node('span', t(label), destination);
-        status.id = `brand-section-status-${index}`;
-        status.hidden = true;
-        b.setAttribute('aria-describedby', status.id);
-        b.setAttribute('aria-current', !s.builder && s.section === index ? 'step' : 'false');
-      });
       const section = node('section', '', container); section.className = 'profile-section';
       const intro = step ? node('header', '', section) : section;
       let chapterState, chapterCounts, progression, updateReview;
@@ -3490,7 +3655,7 @@
         node('p', countLabel('Chapter {count} of {total}', BUILDER.indexOf(step) + 1).replace('{total}', BUILDER.length), intro).className = 'profile-chapter-number';
       }
       const journeyHeadings = { brand_dna: 'Discover your brand’s personality 🧬', brand_avatar: 'Meet your brand ✨', review: 'Your brand is coming to life ✨' };
-      const title = node('h3', step ? t(journeyHeadings[step[0]] || step[1]) : SECTIONS[s.section] === 'Brand Learnings' ? 'Learnings' : t(SECTIONS[s.section]), intro); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
+      const title = node('h3', t(step ? journeyHeadings[step[0]] || step[1] : PROFILE_LABELS[s.section] || SECTIONS[s.section]), intro); title.tabIndex = -1; title.dataset.sectionTitle = 'true';
       if (step) {
         title.id = 'profile-journey-heading';
         node('p', t(step[2]), intro).className = 'profile-builder-description';
@@ -3522,26 +3687,24 @@
         if (learnings) learnings.attach(library);
         else node('p', t('Learnings are temporarily unavailable.'), library);
       } else if (s.section === 0) {
-        researchEntry(section);
-        const cards = node('div', '', section); cards.className = 'profile-identity-cards';
-        const logoCard = node('section', '', cards); sectionIcon(5, node('h4', t('Brand Logo'), logoCard));
-        const official = node('div', '', logoCard); official.className = 'profile-official-logo'; root.FunklixBrandLogo.render(official, s.brand);
-        button(s.brand.logo_url ? 'Change logo' : 'Add logo', logoCard, () => { s.section = 5; render(); });
-        const avatarCard = node('section', '', cards); sectionIcon(6, node('h4', t('Brand Avatar'), avatarCard));
-        const avatar = acceptedAvatar(s.brand);
-        if (avatar) { const img = node('img', '', avatarCard); img.className = 'profile-overview-avatar'; img.alt = t('Brand Avatar'); img.src = avatar.imageUrl; img.addEventListener('error', () => { img.remove(); node('p', t('Brand Avatar unavailable. Retry safely.'), avatarCard); }, { once: true }); }
-        else node('p', t('No Brand Avatar yet.'), avatarCard);
-        button(avatar ? 'Open Brand Avatar' : 'Create Brand Avatar', avatarCard, () => { s.section = 6; render(); });
-        textField('Brand name', s.name, section, value => { s.name = value; });
-        textField('Website', s.website, section, value => { s.website = value; s.proposals = {}; s.candidate = null; s.analysis = 'Not analyzed'; s.research = null; });
-        if (!s.readOnly) {
-          const legacy = node('details', '', section); legacy.className = 'profile-legacy-research'; legacy.dataset.disclosure = 'legacy-website-tools';
-          node('summary', t('Legacy website tools'), legacy);
-          node('p', t('Legacy website analysis may save empty fields automatically. Use Research my brand for reviewed drafts.'), legacy);
-          button('Analyze website', legacy, () => { void session.analyze(); });
+        renderProfileOverview(section, model);
+      } else if (s.section === FOUNDATION) {
+        renderProfileFoundation(section, model);
+      } else if (Object.hasOwn(PROFILE_CHAPTERS, s.section)) {
+        const chapter = PROFILE_CHAPTERS[s.section];
+        if (s.section === 5) renderVisualAssets(section, model);
+        if (s.section === 2) {
+          if (meaningful(s.core.audiences)) readable(s.core.audiences, section);
+          if (meaningful(s.core.positioning)) readable(s.core.positioning, section);
+          for (const type of ['audience', 'icp']) {
+            const tile = s.core.customTiles?.find(tile => tile.moduleType === type);
+            if (meaningful(tile?.content)) {
+              node('h4', t(options.moduleDefinition(type).label), section);
+              readable(tile.content, section);
+            }
+          }
         }
-        fields('Foundation', section);
-        if (!s.readOnly) button('Prepare enrichment draft', section, () => { requestEnrichment({description:s.core.brandCore || '', ...(s.website.trim() ? {domainUrl:s.website} : {})}); });
+        renderBuilderFields(chapter, section, model, true);
       } else if (SECTIONS[s.section] === 'Review') {
         if (step) {
           updateReview = renderJourneyReview(section, model);
@@ -3559,15 +3722,16 @@
           node('summary',t('Saved profile and previous reviews')+(records.length?' · '+records.length+' '+t('Already reviewed'):''),savedReview);
         }
         if (!step) {
-          const list = node('ul', '', savedReview);
-          for (const key of ['Brand Basics', 'Foundation', 'Audience', 'Voice & Messaging', 'Offers & Proof']) {
-            const complete = key === 'Brand Basics' ? !!s.name.trim() && !!s.website.trim()
-              : key === 'Offers & Proof' ? meaningful(s.core.valueProposition) || s.core.customTiles?.some(tile => ['product_knowledge','business_plan','pitch_deck','whitepaper'].includes(tile.moduleType) && meaningful(tile.content))
-              : Object.entries(FIELDS).filter(([, [group]]) => group === key).some(([field]) => meaningful(s.core[field]));
-            node('li', `${t(key)}: ${t(complete ? 'Provided' : 'Can be completed')}`, list);
+          if (s.dnaDraft) button('Review Brand DNA draft', section, () => goToProfile(1), 'review-open-brand_dna');
+          if (s.avatarDraft) button('Review Brand Avatar draft', section, () => goToProfile(6), 'review-open-brand_avatar');
+          if (s.candidate) logo(section, { candidateOnly: true });
+          if (!s.candidate && !s.dnaDraft && !s.avatarDraft && !s.enrichment && !Object.keys(s.proposals).length) {
+            node('p', t('No pending Brand reviews.'), section);
           }
+        } else {
+          node('p', `${t('Website analysis')}: ${t(s.analysis)}`, savedReview);
+          logo(savedReview);
         }
-        node('p', `${t('Website analysis')}: ${t(s.analysis)}`, savedReview); logo(savedReview);
         function renderPastReview(key,record,id) {
           const history=node('details','',savedReview);
           history.dataset.disclosure=id;
@@ -3645,51 +3809,16 @@
           }
         }
       } else if (s.section === 1) {
-        const dna = s.dnaDraft || s.core.brandDNA || {};
-        renderDnaResult(section, s.dnaDraft || model.dna, s.dnaDraft ? 'draft' : model.chapters.brand_dna.approved ? 'approved' : 'saved');
-        renderConsistency(section);
-        renderDnaFields(dna, section);
-        for (const [key, label] of [['personality', 'Brand personality'], ['positioning', 'Positioning'], ['audiences', 'Audience']]) if (meaningful(s.core[key])) { node('h4', t(label), section); readable(s.core[key], section); }
-        fields('Foundation', section);
-        if (!s.readOnly) {
-          button('Generate Brand DNA', section, () => { void session.requestDna(); });
-          if (s.dnaPreflight && s.dnaPreflight.status !== 'usable') {
-            node('p', t('Your Founder Story helps explain your Brand DNA. Review it first or continue with the available information.'), section);
-            button('Continue anyway', section, () => { void session.generateDna(); });
-            const definition = options.moduleDefinition('founder_story');
-            if (definition) textField('Founder Story', s.core.customTiles?.find(tile => tile.moduleType === 'founder_story')?.content || '', section, value => {
-              let tile = s.core.customTiles?.find(tile => tile.moduleType === 'founder_story');
-              if (!tile) { tile = options.createTile('founder_story'); (s.core.customTiles ||= []).push(tile); } tile.content = value;
-            }, true);
-          }
-          if (s.dnaDraft) button('Save Brand DNA', section, () => { void session.acceptDna(); });
-        }
-      } else if (s.section === 5) { logo(section); fields('Brand Basics', section);
+        renderJourneyDna(section, model);
       } else if (s.section === 6) {
-        const saved = model.dna?.avatar;
-        node('p', t('The Brand Avatar is your generated Brand advisor. The Brand Logo identifies your company.'), section);
-        for (const [avatar, label] of [[saved, 'Saved Brand Avatar'], [s.avatarDraft, 'Review generated Brand Avatar']]) {
-          if (!hasAvatarImage(avatar)) continue;
-          node('h4', t(label), section);
-          if (avatar === saved) showJourneyState(node('p', '', section), model.avatar ? 'approved' : 'saved');
-          const img = node('img', '', section); img.className = 'profile-brand-avatar'; img.alt = t('Brand Avatar'); img.src = avatar.imageUrl;
-          img.addEventListener('error', () => { img.remove(); node('p', t('Brand Avatar unavailable. Retry safely.'), section); }, { once: true });
-        }
-        if (!saved?.imageUrl) node('p', t('No Brand Avatar yet.'), section);
-        else if (!hasAvatarImage(saved)) node('p', t('Brand Avatar unavailable. Retry safely.'), section);
-        if (!s.readOnly) {
-          textField('Avatar direction', s.avatarDirection, section, value => { s.avatarDirection = value; }, true);
-          button(saved?.imageUrl ? 'Regenerate Avatar' : 'Generate Avatar', section, () => { void session.generateAvatar(); });
-          if (s.avatarDraft) button('Save Avatar', section, () => { void session.acceptAvatar(); });
-        }
-        renderAvatarFeedback(section);
+        renderJourneyAvatar(section, model);
       } else if (SECTIONS[s.section] === 'Team and permissions') { options.renderTeam?.(section, s.brand);
         if (!s.brand.access.canManageBrandMembers) node('p', t('Your access is read-only'), section);
       } else if (SECTIONS[s.section] === 'Campaign Sync') {
         node('p', t('Campaign snapshots change only after an explicit campaign update.'), section);
         if (options.hasSnapshot?.()) button('Campaign Brand Snapshot', section, () => options.onSnapshot());
       } else fields(SECTIONS[s.section], section);
-      if (s.questions && !step) {
+      if (s.questions && !step && !Object.hasOwn(PROFILE_CHAPTERS, s.section)) {
         const guide = node('section', '', section); guide.className = 'profile-question-guide';
         node('h4', enrichmentLabel(s.questions.field), guide);
         node('p', t('Questions are optional. Answer what you can.'), guide);
@@ -3740,7 +3869,7 @@
         s.returning = true; render();
         try { await options.onContinue(); } finally { s.returning = false; if (session.current()) render(); }
       }).classList.toggle('fk-btn-primary', s.builder === 'review' || options.hasProject());
-      if (options.hasSnapshot?.()) button('Campaign Brand Snapshot', actions, () => options.onSnapshot());
+      if (s.section !== 9 && options.hasSnapshot?.()) button('Campaign Brand Snapshot', actions, () => options.onSnapshot());
       button('Advanced options', actions, () => options.onAdvanced(session));
       [...container.querySelectorAll('details')].forEach((n, i) => {
         n.dataset.disclosure ||= n.className + ':' + (n.closest('[data-field]')?.dataset.field || n.querySelector('summary')?.textContent || i);
@@ -3776,12 +3905,12 @@
       const restoreKey = focused || (!s.pending ? lastFocusKey : null);
       if (restoreKey) {
         const target = [...container.querySelectorAll('[data-profile-key]')].find(n => n.dataset.profileKey === restoreKey);
-        const field = step && /^(?:suggest|questions|accept-enrichment|reject-enrichment|postpone-enrichment)-(.+)$/.exec(restoreKey)?.[1];
+        const field = /^(?:suggest|questions|accept-enrichment|reject-enrichment|postpone-enrichment)-(.+)$/.exec(restoreKey)?.[1];
         if (s.questions && restoreKey.startsWith('questions-')) container.querySelector('.profile-question-guide textarea')?.focus();
         else if (target && !target.disabled) target.focus();
         else if (!s.pending) {
-          const fallback = step ? field && container.querySelector('#profile-builder-field-'+field)
-            : container.querySelector('.profile-proposal textarea');
+          const fallback = (field && container.querySelector('#profile-builder-field-'+field))
+            || container.querySelector('.profile-proposal textarea');
           (fallback || title).focus();
         }
         if (!s.pending) lastFocusKey = null;
@@ -3807,6 +3936,9 @@
       if (doc.activeElement?.id === 'brand-workspace-detail-title') {
         container.querySelector('.creation-form input,.creation-form textarea,[data-section-title]')?.focus({ preventScroll: true });
       }
+    }
+    if (!s.builder && s.creationPhase === null && doc.activeElement?.id === 'brand-workspace-detail-title') {
+      container.querySelector('[data-section-title]')?.focus({ preventScroll: true });
     }
     return { ...session, render: renderSafely, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
   }
@@ -3847,5 +3979,5 @@
     });
     dialog.showModal(); keep.focus();
   }
-  return Object.freeze({ SECTIONS, FIELDS, readiness, confirmedValue, acceptedAvatar, creationEntry, reviewDialog, avatarErrorMessage, avatarErrorReference, validGeneratedAvatarUrl, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
+  return Object.freeze({ SECTIONS, FIELDS, profileSection, readiness, confirmedValue, acceptedAvatar, creationEntry, reviewDialog, avatarErrorMessage, avatarErrorReference, validGeneratedAvatarUrl, resolveEntry, meaningful, website, filteredSuggestions, validCandidate, createSession, mount, leaveDialog });
 }));

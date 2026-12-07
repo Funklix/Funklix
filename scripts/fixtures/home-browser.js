@@ -83,11 +83,36 @@ module.exports = browser => {
   return fixture;
 };
 
-// Compatibility suites reach the same full editor a returning user can open.
-module.exports.openFullBrandProfile = async (page, section = 'Overview') => {
-  const menu = page.locator('.profile-nav-browser');
-  if (!await menu.evaluate(node => node.open)) await menu.locator(':scope > summary').click();
-  await page.locator(`.profile-legacy-nav [data-profile-key="${section}"]`).click();
+// Open a topic through the same desktop or mobile controls used by the app.
+module.exports.openFullBrandProfile = async (page, section = 'Foundation') => {
+  await page.locator('.profile-topic-nav').waitFor();
+  const selector = page.locator('.profile-topic-picker select');
+  if (await selector.isVisible()) {
+    const index = await page.evaluate(section => FunklixBrandProfileSetup.SECTIONS.indexOf(section), section);
+    await selector.selectOption(String(index));
+  } else {
+    await page.locator(`.profile-topic-nav [data-profile-key="${section}"]`).click();
+  }
+};
+
+module.exports.openLegacyBrandBuilder = async page => {
+  await page.evaluate(() => {
+    retainPendingBrandProfile();
+    brandProfileController.invalidate();
+    brandProfileController = null;
+    canonicalBrandDetail.initialBuilder = 'discover';
+    canonicalBrandDetail.creationJourney = false;
+    renderCanonicalBrandDetail();
+  });
+  await page.locator('.profile-builder-nav').waitFor();
+};
+
+module.exports.revealProfileControl = async locator => {
+  const disclosures = await locator.locator('xpath=ancestor::details').all();
+  for (const disclosure of disclosures) {
+    if (!await disclosure.evaluate(node => node.open)) await disclosure.locator(':scope > summary').click();
+  }
+  return locator;
 };
 
 // Finish a save in fixtures that exercise downstream Profile behavior.

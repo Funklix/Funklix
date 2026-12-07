@@ -40,6 +40,8 @@ function prepare(r, populated = false) {
   });
 }
 
+const activateLegacyBuilder = homeFixture.openLegacyBrandBuilder;
+
 async function open(f, language, target) {
   await f.page.evaluate(({ language, target }) => {
     state.uiLanguage = FunklixLanguage.setUiLanguage(language);
@@ -47,6 +49,7 @@ async function open(f, language, target) {
     return openRegularBrandProfile(target);
   }, { language, target });
   await f.page.waitForFunction(() => brandProfileController && canonicalBrandDetail.status === 'ready');
+  if (!target?.section) await activateLegacyBuilder(f.page);
 }
 
 async function runJourney(browser, language) {
@@ -151,7 +154,7 @@ async function runJourney(browser, language) {
     assert.equal(requests.length, 0);
     assert.equal(await key('creation-detailed-journey').count(), 0);
     await key('creation-full-profile').click();
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     assert.equal(await page.locator('[data-section-title]').textContent(), de ? 'Entdecken' : 'Discover');
     assert(await key('research-domain').isVisible());
     assert.equal(requests.length, 0);
@@ -368,18 +371,19 @@ async function runJourney(browser, language) {
     await key('builder-brand_identity').click();
     await key('builder-open-founder').click();
     assert(await page.locator('.profile-founder').evaluate(node => node.open));
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     await key('builder-brand_identity').click();
     await key('builder-open-1').click();
     assert(await key('Generate Brand DNA').isVisible());
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     await key('builder-brand_identity').click();
     await key('builder-open-5').click();
+    await key('builder-edit-brandAssets').click();
     assert(await key('brandAssets-colors').isVisible());
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     await key('builder-brand_identity').click();
     await key('builder-open-6').click();
-    assert(await key('Generate Avatar').isVisible());
+    assert(await key('avatar-open-dna').isVisible());
     await key('Advanced options').click();
     await page.locator('#brand-workspace-edit-open').click();
     assert(await page.locator('#brand-workspace-edit-core').isVisible());
@@ -457,7 +461,9 @@ async function runViewer(browser) {
       assert.equal(response.statusCode, 403);
     }
     await open(f, 'en', { id: B, workspace_id: W, section: 'Review' });
-    assert.deepEqual(await f.page.locator('.profile-coverage progress').evaluate(bar => [bar.value, bar.max]), [5, 5]);
+    assert.equal(await f.page.locator('.profile-coverage progress').count(), 0);
+    await activateLegacyBuilder(f.page);
+    assert.deepEqual(await f.page.locator('.profile-builder-nav progress').evaluate(bar => [bar.value, bar.max]), [5, 5]);
   } finally {
     await f.close();
   }
@@ -513,10 +519,11 @@ async function runPersonalityJourney(browser) {
     await shot('01-journey-overview', '.profile-header');
     const emptyCoverage = await coverage('.profile-builder-nav');
     await open(f, 'en', { id: B, workspace_id: W, section: 'Brand Assets' });
-    assert.deepEqual(await coverage('.profile-coverage'), emptyCoverage);
+    assert.equal(await page.locator('.profile-coverage').count(), 0);
+    assert.deepEqual(emptyCoverage.slice(0, 2), [0, 5]);
     assert.equal(await page.locator('.profile-completion-ring').count(), 0);
-    assert.equal(await page.locator('[data-section-title]').textContent(), 'Brand Assets');
-    await key('open-guided-builder').click();
+    assert.equal(await page.locator('[data-section-title]').textContent(), 'Brand Identity & Assets');
+    await activateLegacyBuilder(page);
     await chapter('brand_identity');
     assert.equal(await page.locator('.profile-visual-empty').count(), 4);
     await shot('03-brand-identity-empty');
@@ -566,9 +573,10 @@ async function runPersonalityJourney(browser) {
     const partialCoverage = await coverage('.profile-builder-nav');
     assert.deepEqual(partialCoverage.slice(0, 2), [1, 5]);
     await open(f, 'en', { id: B, workspace_id: W, section: 'Brand DNA' });
-    assert.deepEqual(await coverage('.profile-coverage'), partialCoverage);
+    assert.equal(await page.locator('.profile-coverage').count(), 0);
+    await page.locator('[data-disclosure="edit-saved-dna"] > summary').click();
     assert(await key('dna-primaryArchetype').isVisible());
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     await chapter('brand_avatar');
     await key('avatar-open-dna').press('Enter');
     assert(await page.locator('[data-section-title]').evaluate(title => title === document.activeElement));
@@ -667,7 +675,7 @@ async function runPersonalityJourney(browser) {
     r.db.brands[0].revision++;
     await open(f, 'en', { id: B, workspace_id: W, section: 'Brand Avatar', brainProposal: true });
     assert.equal(await page.locator('[data-section-title]').textContent(), 'Brand Avatar');
-    await key('open-guided-builder').click();
+    await activateLegacyBuilder(page);
     await chapter('brand_avatar');
     const retry = key('retry-journey-avatar-saved');
     await retry.waitFor();

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { finishBrandProfileSave } = require('./fixtures/home-browser');
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { runtime, W, B, D, EMAIL, png, clone } = require('./fixtures/bw36-13r5-local-runtime');
 const profile = require('../brand-profile-setup');
@@ -69,7 +69,7 @@ async function browserJourney() {
     await page.locator('#brand-core-nav-btn').click();await page.waitForFunction(B=>brandProfileController?.state.brand.id===B,B);
     const key=k=>page.locator(`[data-profile-key="${k}"]`);
     await openFullBrandProfile(page);assert.equal(r.requests.filter(x=>/generate-brand-avatar|discover-brand-dna/.test(x.path)).length,0);
-    await key('Brand DNA').click();assert(await key('dna-primaryArchetype').isVisible());await key('dna-positioning').fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
+    await key('Brand DNA').click();assert(await (await revealProfileControl(key('dna-primaryArchetype'))).isVisible());await (await revealProfileControl(key('dna-positioning'))).fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
     await key('Generate Brand DNA').click();
     if (await key('Continue anyway').count()) await key('Continue anyway').click();
     await page.waitForFunction(()=>!!brandProfileController.state.dnaDraft);

@@ -3927,7 +3927,7 @@ function openRegularBrandProfile(target = null, returnFocus = null, showCreation
   if (target && (!targetBrand || workspace.id !== state.workspaceCatalog.activeWorkspaceId || state.workspaceCatalog.status !== 'ready' || !state.user?.email || state.publicBoardToken)) return;
   const entry = targetBrand && !state.publicBoardToken ? { kind: 'brand', brand: targetBrand, workspace } : resolveRegularBrandProfile();
   if (!closeCanonicalBrandDetail({ restoreFocus: false, navigate: false, resume: () => openRegularBrandProfile(target, returnFocus, showCreation) })) return;
-  canonicalBrandDetail.initialSection = window.FunklixBrandProfileSetup.SECTIONS.includes(target?.section) ? target.section : null;
+  canonicalBrandDetail.initialSection = window.FunklixBrandProfileSetup.profileSection(target?.section);
   canonicalBrandDetail.creationJourney = showCreation && !canonicalBrandDetail.initialSection && !target?.brainProposal;
   brandProfilePage = { returnView: state.activeView === 'brand-profile' ? 'home' : state.activeView };
   canonicalBrandDetail.returnFocus = typeof returnFocus === 'function' ? returnFocus : el.brandCoreButton;

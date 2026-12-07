@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 // Actual application submission/controller/parser, safe research engine, protected
 // writer and authoritative reload. Only website transport and model are mocked.
 const assert=require('node:assert/strict');
@@ -52,7 +52,7 @@ function research(empty=false,conflicting=false){return researchDomain(website,{
     await key('research-domain').fill(domain);await key('research-description').fill(text);await key('research-start').click();await idle();
    }
    async function reset(){
-    if(await key('Discard enrichment draft').count())await key('Discard enrichment draft').click();await key('Overview').click();
+    if(await key('Discard enrichment draft').count())await key('Discard enrichment draft').click();await openFullBrandProfile(p, 'Foundation');
    }
    for(const [domain,text,testMode]of [[website,'','one'],['',description,'multiple'],[website,description,'mixed']]){
     mode=testMode;const before=clone(f.r.db.brands[0]);await start(domain,text);
