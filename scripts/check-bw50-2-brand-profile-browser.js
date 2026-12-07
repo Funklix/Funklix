@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { mkdirSync, mkdtempSync, rmSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { chromium } = require('playwright-core');
@@ -203,7 +203,12 @@ async function nativeZoom() {
       assert.equal(geometry.dpr, 2);
       assert(Math.abs(geometry.css * 2 - geometry.native) <= 2);
       await fit(f.page);
-      await shot(f.page, '12-native-200-percent');
+      await f.page.evaluate(() => document.fonts.ready);
+      const cdp = await session.newCDPSession(f.page);
+      const capture = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      const image = Buffer.from(capture.data, 'base64');
+      assert(Math.abs(image.readUInt32BE(16) - geometry.native) <= 2, 'The screenshot includes the full native viewport');
+      writeFileSync(join(screenshots, '12-native-200-percent.png'), image);
     } finally { await f.close(); }
   } finally {
     await session?.close();

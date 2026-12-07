@@ -132,7 +132,7 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       async function voiceAction(action) {
         await key('Voice & Messaging').click();
         const menu = p.locator('[data-disclosure="profile-assistance:toneOfVoice"]');
-        if (!await menu.evaluate(el => el.open)) await menu.locator('summary').click();
+        if (!await menu.evaluate(el => el.open)) await menu.locator(':scope > summary').click();
         await key(action + '-toneOfVoice').click();
         await idle();
         if (action !== 'questions') await openFullBrandProfile(p, 'Review');

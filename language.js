@@ -24,6 +24,7 @@
     "Start Brand Creation": "Markenaufbau starten",
     "Continue Brand Creation": "Markenaufbau fortsetzen",
     "Edit saved Brand DNA": "Gespeicherte Marken-DNA bearbeiten",
+    "Saved personality notes": "Gespeicherte Notizen zur Persönlichkeit",
     "Section assistance": "Unterstützung für diesen Bereich",
     "Brand DNA approved": "Marken-DNA freigegeben",
     "Brand Avatar approved": "Markenavatar freigegeben",

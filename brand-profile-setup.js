@@ -3461,7 +3461,7 @@
     }
 
     function pendingProfileReviews(model) {
-      return !!(model.drafts || s.revisionConflict || s.syncRequired || s.reconciliationWarning
+      return !!(model.drafts || s.candidate || s.revisionConflict || s.syncRequired || s.reconciliationWarning
         || model.fields.some(field => field.attention && (s.enrichment?.fields[field.key] || s.proposalErrors[field.key]))
         || Object.keys(s.proposals).length || Object.values(s.enrichment?.fields || {}).some(enrichment.isReviewItem));
     }
@@ -3530,7 +3530,7 @@
           : 'Approve Brand DNA to create a portrait.'), avatar);
       }
       openTopic(avatar, 6);
-      if (pendingProfileReviews(model)) {
+      if (!s.readOnly && pendingProfileReviews(model)) {
         const attention = node('aside', '', section);
         attention.className = 'profile-overview-attention';
         node('h4', t('Review'), attention);
@@ -3722,9 +3722,9 @@
           node('summary',t('Saved profile and previous reviews')+(records.length?' · '+records.length+' '+t('Already reviewed'):''),savedReview);
         }
         if (!step) {
-          if (s.dnaDraft) button('Review Brand DNA draft', section, () => goToProfile(1), 'review-open-brand_dna');
-          if (s.avatarDraft) button('Review Brand Avatar draft', section, () => goToProfile(6), 'review-open-brand_avatar');
-          if (s.candidate) logo(section, { candidateOnly: true });
+          if (!s.readOnly && s.dnaDraft) button('Review Brand DNA draft', section, () => goToProfile(1), 'review-open-brand_dna');
+          if (!s.readOnly && s.avatarDraft) button('Review Brand Avatar draft', section, () => goToProfile(6), 'review-open-brand_avatar');
+          if (!s.readOnly && s.candidate) logo(section, { candidateOnly: true });
           if (!s.candidate && !s.dnaDraft && !s.avatarDraft && !s.enrichment && !Object.keys(s.proposals).length) {
             node('p', t('No pending Brand reviews.'), section);
           }
@@ -3810,6 +3810,11 @@
         }
       } else if (s.section === 1) {
         renderJourneyDna(section, model);
+        if (meaningful(s.brand.brand_core.personality)) {
+          const notes = node('details', '', section);
+          node('summary', t('Saved personality notes'), notes);
+          readable(s.brand.brand_core.personality, notes);
+        }
       } else if (s.section === 6) {
         renderJourneyAvatar(section, model);
       } else if (SECTIONS[s.section] === 'Team and permissions') { options.renderTeam?.(section, s.brand);

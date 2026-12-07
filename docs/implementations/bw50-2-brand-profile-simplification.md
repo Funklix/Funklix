@@ -48,6 +48,8 @@ English and German use `language.js`. The Profile uses existing theme and focus 
 
 Run `npm run check:bw50.2` with the repository's Chromium installation. The local browser fixture renders the actual app against invented Brand and Workspace records. It saves the 12 requested views under `work/bw50-2/screenshots/`. Runtime Boot Safety uploads those screenshots for PostgreSQL 17.6 and 18.4.
 
+Historical BW-36, BW-42, BW-46, BW-47 and BW-49 browser checks now open the topic that owns the moved editor and expand its disclosure before interacting. The suites for the older Journey mount it through its explicit compatibility option. Assertions for the retired sidebar, default Builder and readiness badges now check the topic rail, Overview and actual approval states. The older technical readiness assertions and the legacy Journey coverage checks still exercise their original calculations. Existing checks still exercise authorization, protected approvals, readback, revision conflicts, Board isolation and Home geometry.
+
 The fixture verifies Overview, prior chapter aliases, saved summaries, field focus, an uncommitted edit surviving topic navigation, on-demand assistance, authorized viewer read-only access, the separate five-phase entry and return, the empty Brand state, localized mobile selection, dark theme and real browser zoom. Existing browser checks exercise the protected writes, data readback, provenance, creation handoff and revision handling. The screenshot records are fixture output. Production records and provider services were outside this verification.
 
 [Fixture screenshot gallery](bw50-2-brand-profile-simplification/)
