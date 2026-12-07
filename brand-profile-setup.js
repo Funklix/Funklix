@@ -929,7 +929,8 @@
     function decideEnrichment(key, decision) { return saveEnrichment([{key,decision}]); }
     function acceptAllEnrichment() { return saveEnrichment(null); }
     function acceptSectionEnrichment(section) {
-      if (state.builder !== section || !Object.hasOwn(enrichment.sections, section)) return Promise.resolve(false);
+      const activeTopic = state.builder || PROFILE_CHAPTERS[state.section];
+      if (state.creationPhase !== null || activeTopic !== section || !Object.hasOwn(enrichment.sections, section)) return Promise.resolve(false);
       return saveEnrichment(null, section);
     }
     function clearEnrichment() {
@@ -2823,11 +2824,11 @@
         }
       }
       renderDnaResult(section, dna, progress.approved ? 'approved' : 'saved', inCreation);
-      if (!inCreation && !s.builder && !s.readOnly && !s.dnaDraft && dna) {
+      if (!inCreation && !s.builder && !s.readOnly && !s.dnaDraft) {
         const edit = node('details', '', section);
         edit.dataset.disclosure = 'edit-saved-dna';
-        node('summary', t('Edit saved Brand DNA'), edit);
-        renderDnaFields(s.core.brandDNA, edit);
+        node('summary', t(dna ? 'Edit saved Brand DNA' : 'Edit Brand DNA'), edit);
+        renderDnaFields(s.core.brandDNA || {}, edit);
       }
       renderConsistency(section);
       if (s.personalityErrors.dna && s.personalityErrors.dna !== s.message && !progress.stale) node('p', t(s.personalityErrors.dna), section);

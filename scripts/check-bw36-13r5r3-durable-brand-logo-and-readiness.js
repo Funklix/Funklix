@@ -171,11 +171,15 @@ async function browserJourney(runtimeOptions) {
     for (const theme of ['light','dark']) for (const width of [320,375,768,1440,720]) {
       await page.setViewportSize({ width, height: width === 720 ? 450 : 900 }); await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await key('Overview').focus(); assert.equal(await page.evaluate(() => document.activeElement.dataset.profileKey), 'Overview'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Tab');
-      assert(await key('Overview').evaluate(b => b.getBoundingClientRect().height >= 44));
+      const navigation = width <= 768 ? key('profile-topic-picker') : key('Overview');
+      await navigation.focus(); assert(await navigation.evaluate(node => node === document.activeElement));
+      await page.keyboard.press('Tab');
+      assert(await navigation.evaluate(node => node.getBoundingClientRect().height >= 44));
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); assert.equal(await key('Overview').evaluate(b => getComputedStyle(b).outlineStyle), 'solid');
-    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render()); assert((await key('Brand DNA').getAttribute('title')).includes('Freigegeben')); assert.equal(await page.locator('#brand-section-status-1').textContent(), 'Freigegeben');
+    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render());
+    assert.match(await page.locator('.profile-header-statuses').innerText(), /Marken-DNA freigegeben.*Markenavatar freigegeben/s);
     await page.evaluate(() => { brandProfileController.state.readOnly = true; brandProfileController.render(); }); assert.equal(await key('Confirm and save Brand Profile').count(), 0); await key('Brand Assets').click(); assert.equal(await key('file').count(), 0);
     assert.equal(nativeDialogs, 0); assert.deepEqual(errors, []);
     console.log('R5R3 Chromium production DOM: select–preview–upload–Storage/metadata–save–leave without dialog–full reload–validated catalog–Overview/sidebar/selector logo; separate avatar, readiness/selection/accessibility, stale/broken fallback, German, themes, mobile/reflow/keyboard/forced colors passed.');
