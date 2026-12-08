@@ -287,7 +287,8 @@ async function run(browser) {
     assert.equal(saved().logo_revision, 2);
 
     await key('Overview').click();
-    await key('Brand description').fill('');
+    await homeFixture.openFullBrandProfile(page, 'Foundation');
+    await (await homeFixture.revealProfileControl(key('Brand description'))).fill('');
     await key('Confirm and save Brand Profile').click();
     await heading('Review Brand Profile changes');
     assert.match(await dialog.innerText(), /Brand description.*We restore hand tools.*Empty/s);

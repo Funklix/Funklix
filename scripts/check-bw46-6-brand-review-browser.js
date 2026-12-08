@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 // Actual application and protected server handlers. Fictional provider, no paid calls.
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright-core');
@@ -54,12 +54,12 @@ const samples={brandCore:'Workshop repair experts',valueProposition:'Keep tools 
    // Remaining conflicting proposal can still be deliberately deferred through the same modal.
    await key('postpone-enrichment-brandCore').click();await dialog.waitFor();await dialog.getByRole('button',{name:language==='de'?'Änderungen bestätigen':'Confirm changes',exact:true}).click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(f.r.db.brands[0].brand_core._profileEvidence.fields.brandCore.decision,'postponed');
    assert.equal(await key('accept-all-enrichment').isDisabled(),true);
-   await p.evaluate(()=>brandProfileController.reload());await key('Overview').click();await key('Value Proposition').fill('Later manual correction');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(await key('Value Proposition').inputValue(),'Later manual correction');
-   const controls=[['Overview','Brand description'],['Overview','Value Proposition'],...['Mission','Vision','Values'].map(id=>['Overview',id]),['Audience','persona-0-name'],['Audience','persona-0-note'],...['Tone of Voice','Key messages','Content guidelines','Keywords','dosAndDonts-dos','dosAndDonts-donts','brandVoiceExamples-good','brandVoiceExamples-avoid'].map(id=>['Voice & Messaging',id]),...['colors','typography','references'].map(part=>['Brand Assets','brandAssets-'+part])];
+   await p.evaluate(()=>brandProfileController.reload());await openFullBrandProfile(p, 'Foundation');await (await revealProfileControl(key('Value Proposition'))).fill('Later manual correction');await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(await key('Value Proposition').inputValue(),'Later manual correction');
+   const controls=[['Foundation','Brand description'],['Foundation','Value Proposition'],...['Mission','Vision','Values'].map(id=>['Foundation',id]),['Audience','persona-0-name'],['Audience','persona-0-note'],...['Tone of Voice','Key messages','Content guidelines','Keywords','dosAndDonts-dos','dosAndDonts-donts','brandVoiceExamples-good','brandVoiceExamples-avoid'].map(id=>['Voice & Messaging',id]),...['colors','typography','references'].map(part=>['Brand Assets','brandAssets-'+part])];
    for(const correction of ['Manual correction','Edited again','']){
-    for(const [section,id] of controls){await key(section).click();await key(id).fill(correction);}
+    for(const [section,id] of controls){await openFullBrandProfile(p, section);await (await revealProfileControl(key(id))).fill(correction);}
     await key('Confirm and save Brand Profile').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
-    for(const [section,id] of controls){await key(section).click();assert.equal(await key(id).inputValue(),correction,id+' remains editable after bulk/reload');}
+    for(const [section,id] of controls){await openFullBrandProfile(p, section);assert.equal(await key(id).inputValue(),correction,id+' remains editable after bulk/reload');}
     for(const field of ['toneOfVoice','messagingPillars','contentGuidelines','keywords'])assert(Array.isArray(f.r.db.brands[0].brand_core[field]));
    }
    // Fresh review, both themes and mobile reflow, source disclosure and keyboard controls.

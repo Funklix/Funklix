@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { finishBrandProfileSave } = require('./fixtures/home-browser');
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { runtime, W, B, D, EMAIL, png, clone } = require('./fixtures/bw36-13r5-local-runtime');
 const profile = require('../brand-profile-setup');
@@ -46,6 +46,7 @@ async function browserJourney() {
   const r=runtime();seed(r);const root=path.resolve(__dirname,'..');const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];let native=0;
+    page.setDefaultTimeout(20000);
     page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()==='confirm'&&/^Review (?:these Brand changes:|logo change:)/.test(d.message())){void d.accept();return;}native++;void d.dismiss();});
     await page.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());
       if(url.hostname==='example.test')return route.fulfill({contentType:'image/png',body:png});
@@ -69,7 +70,7 @@ async function browserJourney() {
     await page.locator('#brand-core-nav-btn').click();await page.waitForFunction(B=>brandProfileController?.state.brand.id===B,B);
     const key=k=>page.locator(`[data-profile-key="${k}"]`);
     await openFullBrandProfile(page);assert.equal(r.requests.filter(x=>/generate-brand-avatar|discover-brand-dna/.test(x.path)).length,0);
-    await key('Brand DNA').click();assert(await key('dna-primaryArchetype').isVisible());await key('dna-positioning').fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
+    await key('Brand DNA').click();assert(await (await revealProfileControl(key('dna-primaryArchetype'))).isVisible());await (await revealProfileControl(key('dna-positioning'))).fill('Reviewed positioning');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(page);assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
     await key('Generate Brand DNA').click();
     if (await key('Continue anyway').count()) await key('Continue anyway').click();
     await page.waitForFunction(()=>!!brandProfileController.state.dnaDraft);
@@ -80,8 +81,8 @@ async function browserJourney() {
     assert.equal(await page.locator('#workspace-brand-avatar img').getAttribute('src'),`/api/brands/${B}/logo?revision=1`);
     await page.reload();await page.waitForFunction(()=>typeof state!=='undefined'&&workspaceSidebarController);await context();await page.locator('#brand-core-nav-btn').click();await page.waitForFunction(B=>brandProfileController?.state.brand.id===B,B);
     assert.equal(await page.locator('.profile-logo img').getAttribute('src'),`/api/brands/${B}/logo?revision=1`);assert.equal(await page.evaluate(()=>brandProfileController.state.core.brandDNA.positioning),'Reviewed positioning');await openFullBrandProfile(page, 'Brand Avatar');assert.equal(await page.locator('.profile-brand-avatar').getAttribute('src'),'https://example.test/generated-avatar.png');
-    for(const theme of ['light','dark'])for(const width of [320,375,768,1440,720]){await page.setViewportSize({width,height:width===720?450:900});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await key('Brand DNA').click();await page.keyboard.press('Tab');assert(await page.evaluate(()=>!!document.activeElement));}
-    await page.evaluate(()=>{state.uiLanguage='de';brandProfileController.render();});assert(await page.getByRole('button',{name:'Markenavatar',exact:true}).isVisible());await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});assert(await page.locator('.guided-brand-profile').isVisible());assert.deepEqual(errors,[]);assert.equal(native,0);assert.deepEqual(clone(r.db.boards),snapshot);
+    for(const theme of ['light','dark'])for(const width of [320,375,768,1440,720]){await page.setViewportSize({width,height:width===720?450:900});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await openFullBrandProfile(page, 'Brand DNA');await page.keyboard.press('Tab');assert(await page.evaluate(()=>!!document.activeElement));}
+    await page.evaluate(()=>{state.uiLanguage='de';brandProfileController.render();});assert((await page.locator('.profile-topic-picker select').innerText()).includes('Markenavatar'));await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});assert(await page.locator('.guided-brand-profile').isVisible());assert.deepEqual(errors,[]);assert.equal(native,0);assert.deepEqual(clone(r.db.boards),snapshot);
     console.log('R5R2 Chromium: Appics selected/markmans row-target deletion without Board/reload; immutable confirmation; authoritative associated-Board block; structured DNA edits; explicit Avatar review/save; distinct logo; durable reload/sidebar/clean leave; EN/DE, desktop/mobile, themes, keyboard, reflow, forced colors/reduced motion. Mocked I/O only.');
   } finally {await browser.close();}
 }

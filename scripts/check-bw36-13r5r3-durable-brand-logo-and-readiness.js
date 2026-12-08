@@ -130,7 +130,7 @@ async function browserJourney(runtimeOptions) {
     const key = k => page.locator(`[data-profile-key="${k}"]`);
     await page.goto('http://localhost/'); await page.waitForFunction(() => typeof state !== 'undefined' && workspaceSidebarController); await context();
     await page.locator('#brand-core-nav-btn').click(); await ready();
-    assert.equal(await page.locator('.profile-identity-cards > section').count(), 2);
+    assert(await page.locator('.profile-overview-grid').isVisible());
     await key('Brand Assets').click(); await key('file').setInputFiles({ name: 'appics logo.png', mimeType: 'image/png', buffer: png });
     await page.waitForFunction(() => !!brandProfileController.state.fileData); assert(await page.locator('.profile-logo-candidate').isVisible());
     await key('Upload logo').click(); await page.waitForFunction(() => brandProfileController.state.logo === 'Logo saved' && !brandProfileController.busy());
@@ -148,8 +148,8 @@ async function browserJourney(runtimeOptions) {
     assert.equal(await page.locator('#workspace-brand-avatar img').getAttribute('src'), url);
     await page.locator('#workspace-brand-trigger').click(); assert.equal(await page.locator(`[data-brand-id="${B}"] img`).getAttribute('src'), url); await page.keyboard.press('Escape');
     await page.locator('#brand-core-nav-btn').click(); await ready();
-    assert.equal(await page.locator('.profile-official-logo img').getAttribute('src'), url); assert.equal(await page.locator('.profile-overview-avatar').getAttribute('src'), 'https://example.test/accepted.png');
-    assert(await page.locator('.profile-official-logo img').evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.equal(await page.locator('.profile-header .profile-logo img').getAttribute('src'), url); assert.equal(await page.locator('.profile-overview-portrait img').getAttribute('src'), 'https://example.test/accepted.png');
+    assert(await page.locator('.profile-header .profile-logo img').evaluate(img => img.complete && img.naturalWidth > 0));
     if (runtimeOptions?.postgresLogo) {
       await key('Brand Assets').click(); await key('file').setInputFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: png });
       await page.waitForFunction(() => !!brandProfileController.state.fileData);
@@ -161,20 +161,25 @@ async function browserJourney(runtimeOptions) {
       assert.equal(await page.evaluate(() => state.workspaceCatalog.value.workspaces[0].brands.find(b => b.id === canonicalBrandDetail.brand.id).logo_revision), 2, 'Stale reconciliation cannot overwrite the new logo');
       await key('Overview').click();
     }
-    assert.equal(await key('Brand DNA').getAttribute('data-readiness'), 'complete'); assert.equal(await key('Overview').getAttribute('data-readiness'), 'partial'); assert.equal(await key('Audience').getAttribute('data-readiness'), 'empty'); assert.equal(await key('Team and permissions').getAttribute('data-readiness'), 'neutral');
-    for (const section of profile.SECTIONS) { assert(await key(section).getAttribute('aria-describedby')); assert((await key(section).getAttribute('title')).includes(':')); assert(await key(section).getAttribute('title')); }
-    const selected = await key('Overview').evaluate(b => ({ outline: getComputedStyle(b).outlineStyle, current: b.getAttribute('aria-current') })); assert.equal(selected.current, 'step'); assert.equal(selected.outline, 'solid');
+    assert.match(await page.locator('.profile-header-statuses').innerText(), /Brand DNA approved.*Brand Avatar approved/s);
+    assert.equal(await page.locator('.profile-topic-nav [data-readiness]').count(), 0, 'Readiness is no longer shown in the Profile navigation');
+    for (const section of profile.SECTIONS) assert(await key(section).isVisible());
+    assert.equal(await key('Overview').getAttribute('aria-current'), 'location');
     await page.evaluate(() => { const node = document.createElement('div'); node.id = 'logo-race-fixture'; document.body.append(node); FunklixBrandLogo.render(node, { name: 'Ä Brand', logo_url: '/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1', logo_revision: 2 }); const old = node.querySelector('img'); FunklixBrandLogo.render(node, { name: 'Appics', logo_url: '/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1', logo_revision: 1 }); old.dispatchEvent(new Event('error')); });
     assert.equal(await page.locator('#logo-race-fixture img').count(), 1, 'Stale image errors cannot remove the current logo');
     await page.locator('#logo-race-fixture img').evaluate(img => img.dispatchEvent(new Event('error'))); assert.equal(await page.locator('#logo-race-fixture').textContent(), 'A'); await page.locator('#logo-race-fixture').evaluate(n => n.remove());
     for (const theme of ['light','dark']) for (const width of [320,375,768,1440,720]) {
       await page.setViewportSize({ width, height: width === 720 ? 450 : 900 }); await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await key('Overview').focus(); assert.equal(await page.evaluate(() => document.activeElement.dataset.profileKey), 'Overview'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Tab');
-      assert(await key('Overview').evaluate(b => b.getBoundingClientRect().height >= 44));
+      const navigation = width <= 768 ? key('profile-topic-picker') : key('Overview');
+      await navigation.focus(); assert(await navigation.evaluate(node => node === document.activeElement));
+      await page.keyboard.press('Tab');
+      assert(await navigation.evaluate(node => node.getBoundingClientRect().height >= 44));
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); assert.equal(await key('Overview').evaluate(b => getComputedStyle(b).outlineStyle), 'solid');
-    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render()); assert((await key('Brand DNA').getAttribute('title')).includes('Freigegeben')); assert.equal(await page.locator('#brand-section-status-1').textContent(), 'Freigegeben');
+    await page.evaluate(() => state.uiLanguage = 'de'); await page.evaluate(() => brandProfileController.render());
+    assert.match(await page.locator('.profile-header-statuses').innerText(), /Marken-DNA freigegeben.*Markenavatar freigegeben/s);
     await page.evaluate(() => { brandProfileController.state.readOnly = true; brandProfileController.render(); }); assert.equal(await key('Confirm and save Brand Profile').count(), 0); await key('Brand Assets').click(); assert.equal(await key('file').count(), 0);
     assert.equal(nativeDialogs, 0); assert.deepEqual(errors, []);
     console.log('R5R3 Chromium production DOM: select–preview–upload–Storage/metadata–save–leave without dialog–full reload–validated catalog–Overview/sidebar/selector logo; separate avatar, readiness/selection/accessibility, stale/broken fallback, German, themes, mobile/reflow/keyboard/forced colors passed.');

@@ -5,6 +5,7 @@
     "pg": "^8.13.1"
   },
   "scripts": {
+    "check:bw50.2": "node scripts/check-bw50-2-brand-profile-browser.js",
     "check:bw42": "node scripts/check-bw42-brand-profile-browser.js",
     "check:bw42:upload": "node scripts/check-bw42-logo-upload.js && node scripts/check-bw42-2-logo-storage-contract.js && node scripts/check-bw42-2-logo-upload-browser.js",
     "check:bw41": "node scripts/check-bw41-visual-browser.js",

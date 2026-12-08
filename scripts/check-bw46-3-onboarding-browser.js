@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile, finishBrandProfileSave } = require('./fixtures/home-browser');
 // Real application, protected controller and HTTP handlers; fictional research and AI only.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -43,14 +43,14 @@ function luminance(color) {
         await p.evaluate(language=>{state.uiLanguage=FunklixLanguage.setUiLanguage(language);translateInterface();openRegularBrandProfile();},language);
         await p.waitForFunction(()=>brandProfileController && canonicalBrandDetail.status==='ready');
         await openFullBrandProfile(p);
-        assert.equal(calls,0);assert.equal(await p.locator('.profile-nav-group').count(),6);assert.equal(await p.locator('nav button[data-readiness]').count(),11);
+        assert.equal(calls,0);assert.equal(await p.locator('.profile-topic-nav').count(),1);assert.equal(await p.locator('.profile-topic-nav button').count(),12);
         assert(await p.locator('.profile-discovery').evaluate(n=>n.open),'new Brand invitation open');
         const saved=clone(f.r.db.brands[0]), snapshot=clone(f.r.db.boards);
         await key('research-start').click();assert.equal(calls,0,'empty inputs validated');
         await key('research-description').fill('Repair tools for workshops');await key('research-start').click();await p.waitForFunction(()=>!brandProfileController.busy());
         assert.equal(calls,1,'description-only input recovers from initial empty validation');assert.equal(requests.at(-1).domainUrl,undefined);
         assert.deepEqual(clone(f.r.db.brands[0]),saved,'description-only research never writes');
-        await key('Discard enrichment draft').click();await key('Overview').click();
+        await key('Discard enrichment draft').click();await openFullBrandProfile(p, 'Foundation');
         await key('research-domain').fill('http://127.0.0.1');await key('research-start').click();assert.equal(calls,1,'invalid destination validated');
         await key('research-domain').fill('northstar.example');
         await key('research-founder-url').fill('https://northstar.example/about');
@@ -67,7 +67,7 @@ function luminance(color) {
         assert(await p.locator('.profile-research-results').textContent().then(t=>t.includes('2')),'actual totals visible');
         const draft=await p.evaluate(()=>brandProfileController.state.enrichment);assert.equal(draft.research.counts.processed,1);
         assert.equal(await key('enrichment-brandCore').count(),1);
-        await key('Overview').click();await key('research-start').click();
+        await openFullBrandProfile(p, 'Foundation');await key('research-start').click();
         assert.equal(calls,2,'visible UI retains an actionable draft until review/discard');
         assert.equal(await key('enrichment-brandCore').count(),1,'existing draft remains editable after replacement is deferred');
         await key('enrichment-brandCore').fill('My reviewed repair workshop');
@@ -76,13 +76,13 @@ function luminance(color) {
         assert.equal(f.r.db.brands[0].brand_core.brandCore,'My reviewed repair workshop');
         await key('postpone-enrichment-valueProposition').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});
         assert.equal(f.r.db.brands[0].brand_core._profileEvidence.fields.valueProposition.decision,'postponed');
-        await key('Discard enrichment draft').click();await key('Overview').click();
+        await key('Discard enrichment draft').click();await openFullBrandProfile(p, 'Foundation');
         await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
         assert.equal(await key('Brand description').inputValue(),'My reviewed repair workshop');
-        await key('Brand description').fill('Edited after reload');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
+        await revealProfileControl(key('Brand description'));await key('Brand description').fill('Edited after reload');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
         assert.equal(f.r.db.brands[0].brand_core.brandCore,'Edited after reload');
         await key('Voice & Messaging').click();
-        await p.locator('[data-field=toneOfVoice] summary').click();await key('questions-toneOfVoice').click();await p.waitForFunction(()=>!brandProfileController.busy());
+        await key('assistance-toneOfVoice').click();await key('questions-toneOfVoice').click();await p.waitForFunction(()=>!brandProfileController.busy());
         assert.equal(calls,2,'questions have no inference');
         assert.equal(requests.at(-1).action,'questions');
         await key('answer-toneOfVoice').fill(language==='de'?'Klar und freundlich':'Clear and friendly');
@@ -93,7 +93,8 @@ function luminance(color) {
         await key('enrichment-toneOfVoice-0').fill('Calm');await key('enrichment-toneOfVoice-1').fill('Helpful');
         await key('reject-enrichment-toneOfVoice').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});
         assert.equal(f.r.db.brands[0].brand_core._profileEvidence.fields.toneOfVoice.decision,'rejected');
-        await key('Discard enrichment draft').click();await key('Overview').click();
+        await openFullBrandProfile(p, 'Review');
+        await key('Discard enrichment draft').click();await openFullBrandProfile(p, 'Foundation');
         // Reuse actual source import modal and protected canonical save; no campaign write.
         const fields=Object.fromEntries(['founderNameRole','observedProblem','motivation','turningPoint','background','proofPoints','vision'].map(k=>[k,{value:k==='founderNameRole'?'Nova, founder':'Repair waste',evidence:'Repair waste'}]));
         let failFounderRetrieval = true;
@@ -153,23 +154,22 @@ function luminance(color) {
         tile=f.r.db.brands[0].brand_core.customTiles.find(t=>t.moduleType==='founder_story');assert.equal(tile.moduleData.founderStoryLifecycle.status,'draft','manual correction retires old acceptance');
         // Generated DNA edits bind to the generated draft that explicit acceptance saves.
         await key('Brand DNA').click();await p.evaluate(()=>{brandProfileController.state.dnaDraft={primaryArchetype:'Hero',secondaryArchetype:'Sage'};brandProfileController.render();});
-        await key('dna-primaryArchetype').fill('Creator');await key('Save Brand DNA').click();await finishBrandProfileSave(p);
+        await revealProfileControl(key('dna-primaryArchetype'));await key('dna-primaryArchetype').fill('Creator');await key('Save Brand DNA').click();await finishBrandProfileSave(p);
         assert.equal(f.r.db.brands[0].brand_core.brandDNA.primaryArchetype,'Creator');
         await key('Audience').click();const before=f.r.db.brands[0].brand_core.personas.length;
-        if(before){await key('remove-persona-0').click();await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);assert.equal(f.r.db.brands[0].brand_core.personas.length,before-1);}
-        await key('Overview').click();
+        if(before){await revealProfileControl(key('remove-persona-0'));await key('remove-persona-0').click();await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);assert.equal(f.r.db.brands[0].brand_core.personas.length,before-1);}
+        await openFullBrandProfile(p, 'Foundation');
         for(const theme of ['light','dark'])for(const width of [1440,768,375,320,720]){
           await p.setViewportSize({width,height:960});await p.evaluate(theme=>{document.documentElement.dataset.theme=theme;brandProfileController.render();},theme);
           assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),theme+'/'+width+' document reflow');
-          const colors=await p.locator('.profile-field-menu summary').first().evaluate(n=>({foreground:getComputedStyle(n).color,background:getComputedStyle(n.closest('.profile-field-card')).backgroundColor}));
+          const colors=await p.locator('[data-profile-key^=assistance-]').first().evaluate(n=>({foreground:getComputedStyle(n).color,background:getComputedStyle(n.closest('.profile-builder-field')).backgroundColor}));
           const foreground=luminance(colors.foreground),background=luminance(colors.background);
           assert((Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05)>=4.5,'field assistance text contrast '+theme+'/'+width);
 
           for(const selector of ['.guided-brand-profile','.guided-brand-profile nav','.profile-section','.profile-discovery'])assert(await p.locator(selector).evaluate(n=>n.scrollWidth<=n.clientWidth+1),selector+' reflow');
-          if(width<=768 && await p.locator('.profile-nav-browser').evaluate(n=>n.open)) await p.locator('.profile-nav-browser>summary').click();
           if(language==='en'&&[1440,375].includes(width))await p.screenshot({path:`${output}/profile-${theme}-${width}.png`,fullPage:true});
         }
-        if (!await p.locator('.profile-nav-browser').evaluate(n=>n.open)) await p.locator('.profile-nav-browser>summary').click();
+        await p.setViewportSize({width:1440,height:960});
         await key('Voice & Messaging').focus();await p.keyboard.press('Enter');assert(await p.locator('[data-section-title]').evaluate(n=>document.activeElement===n));
         await p.emulateMedia({forcedColors:'active'});await key('Overview').focus();assert(await key('Overview').evaluate(n=>getComputedStyle(n).outlineStyle!=='none'));await p.emulateMedia({forcedColors:'none'});
         assert.deepEqual(clone(f.r.db.boards),snapshot,'Founder/DNA/profile never alter campaign snapshots');
@@ -195,19 +195,19 @@ function luminance(color) {
       await p.route('**/api/enrich-brand-profile',async route=>{const res={statusCode:200,setHeader(){},status(code){this.statusCode=code;return this;},json(body){this.body=clone(body);return this;}};await handler({method:'POST',body:route.request().postDataJSON()},res);await route.fulfill({status:res.statusCode,json:res.body});});
       await p.evaluate(()=>openRegularBrandProfile());await p.waitForFunction(()=>brandProfileController&&canonicalBrandDetail.status==='ready');
       await openFullBrandProfile(p);
-      await key('Audience').click();await p.locator('[data-field="personas"] .profile-field-menu>summary').click();
-      for(const action of ['write-personas','suggest-personas','questions-personas','later-personas'])assert.equal(await key(action).count(),1,'empty audiences expose '+action);
+      await key('Audience').click();await key('assistance-personas').click();
+      for(const action of ['builder-edit-personas','suggest-personas','questions-personas','later-personas'])assert.equal(await key(action).count(),1,'empty audiences expose '+action);
       await key('later-personas').click();assert.equal(await p.evaluate(()=>brandProfileController.contentDirty()),false);
-      await key('write-personas').click();assert(await key('persona-0-name').evaluate(n=>document.activeElement===n),'manual action creates and focuses a real row');
+      await key('builder-edit-personas').click();await key('Add audience').click();assert(await key('persona-0-name').evaluate(n=>document.activeElement===n),'manual action creates and focuses a real row');
       await key('discard-profile-changes').click();assert.equal(await p.evaluate(()=>brandProfileController.state.core.personas.length),0);
       await key('questions-personas').click();await p.waitForFunction(()=>!brandProfileController.busy());
       assert.equal(calls,0,'empty-audience questions require no inference');assert.equal(await p.evaluate(()=>brandProfileController.contentDirty()),false);
-      assert.equal(await key('answer-personas').count(),1);await key('close-questions').click();
-      const before=clone(audience.r.db.brands[0]);await key('suggest-personas').click();await p.waitForFunction(()=>!brandProfileController.busy());
+      assert.equal(await key('answer-personas').count(),1);await key('skip-question-personas').click();
+      const before=clone(audience.r.db.brands[0]);await revealProfileControl(key('suggest-personas'));await key('suggest-personas').click();await p.waitForFunction(()=>!brandProfileController.busy());
       assert.equal(calls,1);assert.deepEqual(clone(audience.r.db.brands[0]),before,'empty-audience AI prepares only a draft');
       await p.locator('[data-disclosure="proposal-edit:personas"]>summary').click();await key('enrichment-personas-0-name').fill('Reviewed audience');await key('enrichment-personas-0-note').fill('Reviewed need');await key('accept-enrichment-personas').click();await p.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});
       assert.equal(audience.r.db.brands[0].brand_core.personas[0].name,'Reviewed audience');
-      const beforeRemoval=clone(audience.r.db.brands[0].brand_core);await key('Audience').click();await key('remove-persona-0').click();
+      const beforeRemoval=clone(audience.r.db.brands[0].brand_core);await key('Audience').click();await revealProfileControl(key('remove-persona-0'));await key('remove-persona-0').click();
       await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());
       assert.deepEqual(clone(audience.r.db.brands[0].brand_core),{...beforeRemoval,personas:[]},'removing an adopted audience preserves every unrelated nested field and evidence');
@@ -219,7 +219,7 @@ function luminance(color) {
       const p=legacy.page,key=k=>p.locator(`[data-profile-key="${k}"]`);const snapshot=clone(legacy.r.db.boards);
       await p.evaluate(()=>openRegularBrandProfile());await p.waitForFunction(()=>brandProfileController && canonicalBrandDetail.status==='ready');
         await openFullBrandProfile(p);
-      assert.equal(await key('Website').inputValue(),'https://legacy.example/');await key('Website').fill('');
+      assert.equal(await key('Website').inputValue(),'https://legacy.example/');await revealProfileControl(key('Website'));await key('Website').fill('');
       await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       assert.equal(legacy.r.db.brands[0].brand_core.website,'','explicit clear also clears existing legacy fallback');
       assert.equal(await p.evaluate(()=>brandProfileController.contentDirty()),false);
@@ -227,7 +227,7 @@ function luminance(color) {
       await p.evaluate(()=>{clearAutosaveTimer();stopPresenceLite();stopBoardRefreshPolling();openRegularBrandProfile();});await p.waitForFunction(()=>brandProfileController && canonicalBrandDetail.status==='ready');
         await openFullBrandProfile(p);
       assert.equal(await key('Website').inputValue(),'','fresh browser session cannot resurrect the legacy URL');
-      await key('Website').fill('https://corrected.example/');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
+      await revealProfileControl(key('Website'));await key('Website').fill('https://corrected.example/');await key('Confirm and save Brand Profile').click();await finishBrandProfileSave(p);
       await key('Reload latest Brand').click();await p.waitForFunction(()=>!brandProfileController.busy());assert.equal(await key('Website').inputValue(),'https://corrected.example/');
       assert.deepEqual(clone(legacy.r.db.boards),snapshot);legacy.writes.length=0;
       console.log('PASS BW-46.3 legacy Website: explicit clear, clean confirmed state, fresh browser reload, subsequent edit/save/reload and campaign isolation');

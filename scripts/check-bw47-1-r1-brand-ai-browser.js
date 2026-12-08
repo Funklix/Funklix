@@ -121,7 +121,7 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       await key('edit-saved-enrichment-contentGuidelines').click();
       assert.equal(await p.evaluate(() => document.activeElement.dataset.profileKey), 'Content guidelines');
       assert.equal(await key('Content guidelines').inputValue(), 'Erkläre Wartungsabläufe verständlich.');
-      assert.equal(await p.locator('[data-field="contentGuidelines"] .profile-field-status').textContent(), 'Gespeichert');
+      assert.equal(await p.locator('[data-builder-field="contentGuidelines"] .profile-field-status').textContent(), 'Gespeichert');
       const correction = 'Erkläre, welche Wartungsschritte vor dem Termin abgestimmt werden.';
       await key('Content guidelines').fill(correction);
       await key('Confirm and save Brand Profile').click();
@@ -131,10 +131,11 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       const idle = () => p.waitForFunction(() => !brandProfileController.busy());
       async function voiceAction(action) {
         await key('Voice & Messaging').click();
-        const menu = p.locator('[data-disclosure="field-assistance:toneOfVoice"]');
-        if (!await menu.evaluate(el => el.open)) await menu.locator('summary').click();
+        const menu = p.locator('[data-disclosure="profile-assistance:toneOfVoice"]');
+        if (!await menu.evaluate(el => el.open)) await menu.locator(':scope > summary').click();
         await key(action + '-toneOfVoice').click();
         await idle();
+        if (action !== 'questions') await openFullBrandProfile(p, 'Review');
       }
       const toneCard = p.locator('.profile-enrichment-proposal[data-field="toneOfVoice"]');
       await voiceAction('suggest');
@@ -155,6 +156,7 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       await key('Prepare my suggestion').click();
       await idle();
       assert.equal(inputs.at(-1).intent, 'improve');
+      await openFullBrandProfile(p, 'Review');
       assert.equal(inputs.at(-1).answers.length, 1);
       assert.equal(results.at(-1).fields.toneOfVoice.outcome, 'no_improvement');
       assert.match(await toneCard.textContent(), /Keine fundierte Verbesserung gefunden/);
@@ -184,6 +186,7 @@ const record = (value, sourceId = 's1', quote = excerpt, classification = 'ai_in
       await key('Reload latest Brand').click();
       await idle();
       await key('Voice & Messaging').click();
+      await key('builder-edit-toneOfVoice').click();
       assert.match(await key('Tone of Voice').inputValue(), /^Präzise bei technischen Rückfragen/);
       assert.equal(crawls, 1);
       assert.equal(calls, 5);

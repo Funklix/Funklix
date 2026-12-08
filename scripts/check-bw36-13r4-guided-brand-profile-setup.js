@@ -226,9 +226,12 @@ async function checkProfileUI() {
     const mounted = root.FunklixBrandProfileSetup.mount(host, { ...fixture.options, initialSection: 'Overview', language: () => 'de', hasProject: () => true, onContinue() {}, onAdvanced() {}, moduleDefinition: registry.getModuleDefinition, createTile: type => ({ id: 'module-fixture', title: type, content: '', moduleType: type }) });
     assert(host.textContent.includes(language.t('Overview','de'))); assert(host.textContent.includes('Marken-DNA')); assert(!host.textContent.includes('Canonical')); assert(!host.textContent.includes('$.')); assert(!host.textContent.includes('"preserve"'));
     const buttons = host.querySelectorAll('button').map(n => n.textContent);
-    assert.equal(buttons.includes('Markenmaterialien'), true); assert.equal(buttons.includes('Website analysieren'), !viewer); assert.equal(buttons.includes('Markenprofil bestätigen und speichern'), !viewer);
+    assert.equal(buttons.includes('Markenidentität & Assets'), true); assert.equal(buttons.includes('Website analysieren'), false); assert.equal(buttons.includes('Markenprofil bestätigen und speichern'), !viewer);
     if (viewer) { assert.equal(host.querySelectorAll('input').some(n => n.type === 'file'), false); assert(host.querySelectorAll('input').every(n => n.disabled)); }
     else {
+      const foundation = host.querySelectorAll('button').find(n => n.dataset.profileKey === 'Foundation');
+      await foundation.click();
+      assert(host.querySelectorAll('button').some(n => n.textContent === 'Website analysieren'));
       const nameInput = host.querySelectorAll('[data-profile-key]').find(n => n.dataset.profileKey === 'Brand name'); nameInput.focus(); mounted.render(); assert.equal(doc.activeElement.dataset.profileKey, 'Brand name');
       const mark = host.querySelector('.profile-logo'); assert.equal(mark.textContent, '😀Ü');
       mounted.state.brand.logo_url = `/api/brands/${B}/logo?revision=1`; mounted.render(); const image = host.querySelector('.profile-logo').querySelector('img'); await image.emit('error'); assert.equal(host.querySelector('.profile-logo').textContent, '😀Ü');

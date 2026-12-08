@@ -78,6 +78,7 @@ async function check(browser, language) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(locale => { state.uiLanguage = FunklixLanguage.setUiLanguage(locale); translateInterface(); openRegularBrandProfile(); }, language);
     await page.waitForFunction(() => brandProfileController && canonicalBrandDetail.status === 'ready');
+    await require('./fixtures/home-browser').openLegacyBrandBuilder(page);
     await button('builder-brand_foundation').click();
     if (de) {
       await page.setViewportSize({ width: 375, height: 900 });

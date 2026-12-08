@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 let chromium;
@@ -118,14 +118,21 @@ async function browserJourney() {
         history.replaceState({},'', '/');setActiveView('home');setSidebarCollapsed(false);renderWorkspaceSidebar();
       },{catalog:r.catalog(),W,B,EMAIL});
     }
-    const clickKey = key => page.locator(`[data-profile-key="${key}"]`).click();
+    const clickKey = async key => {
+      const control = await revealProfileControl(page.locator(`[data-profile-key="${key}"]`));
+      await control.click();
+    };
+    const fillKey = async (key, value) => {
+      const control = await revealProfileControl(page.locator(`[data-profile-key="${key}"]`));
+      await control.fill(value);
+    };
     const ready = async () => {
       await page.waitForFunction(()=>!!brandProfileController&&canonicalBrandDetail.status==='ready');
       if (await page.locator('.profile-creation-active').count()) await clickKey('creation-full-profile');
-      else if (await page.locator('.profile-builder-active').count()) await openFullBrandProfile(page);
+      await openFullBrandProfile(page, 'Foundation');
     };
     await context(); await page.locator('#brand-core-nav-btn').click(); await ready();
-    await page.locator('[data-profile-key="Website"]').fill('https://example.test/'); await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website');
+    await fillKey('Website', 'https://example.test/'); await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website');
     await page.waitForFunction(()=>brandProfileController.state.analysis==='Review website suggestions'&&!brandProfileController.busy());
     while (await page.locator('[data-profile-key^="proposal-"]').count()) { await page.locator('[data-profile-key^="proposal-"]').first().click(); await page.waitForFunction(()=>!brandProfileController.busy()); }
     await clickKey('Confirm and save Brand Profile');
@@ -137,6 +144,7 @@ async function browserJourney() {
     await page.locator('.profile-legacy-research').evaluate(n=>n.open=true); await clickKey('Analyze website'); await page.waitForFunction(()=>!!brandProfileController.state.candidate); await clickKey('Use this logo');
     await page.waitForFunction(()=>brandProfileController.state.logo==='Logo saved'); assert.equal(r.db.brands[0].logo_source,'discovered');
     while (await page.locator('[data-profile-key^="proposal-"]').count()) { await page.locator('[data-profile-key^="proposal-"]').first().click(); await page.waitForFunction(()=>!brandProfileController.busy()); }
+    await openFullBrandProfile(page, 'Brand Assets');
     await clickKey('Remove logo');
     await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await page.waitForFunction(()=>brandProfileController.state.message==='Logo removed');
@@ -145,7 +153,7 @@ async function browserJourney() {
     r.setMissingSecret(true); await clickKey('Upload logo');
     await page.waitForFunction(()=>brandProfileController.state.message.includes('Logo storage is temporarily unavailable'));
     assert(await page.locator('.profile-logo-candidate').isVisible());
-    await clickKey('Overview'); await page.locator('[data-profile-key="Brand description"]').fill('Saved with unavailable optional logo');
+    await openFullBrandProfile(page, 'Foundation'); await fillKey('Brand description', 'Saved with unavailable optional logo');
     await clickKey('Confirm and save Brand Profile'); await page.waitForFunction(()=>!brandProfileController.state.dirty);
     assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false,'R6 optional file is retained in account memory, without a profile save warning');
     await page.locator('#home-nav-btn').click();assert.equal(await page.locator('#brand-leave-dialog').count(),0);
@@ -157,14 +165,14 @@ async function browserJourney() {
     await page.locator('#home-nav-btn').click();await page.locator('#brand-core-nav-btn').click();await ready();
     assert.equal(await page.locator('.profile-header .profile-logo img').getAttribute('src'),logoURL);
     await page.waitForFunction(()=>document.querySelector('.profile-header .profile-logo img')?.naturalWidth===32);
-    await clickKey('Overview');await page.locator('[data-profile-key="Brand description"]').fill('Retained across a catalog refresh');
+    await openFullBrandProfile(page, 'Foundation');await fillKey('Brand description', 'Retained across a catalog refresh');
     await page.evaluate(()=>{state.workspaceCatalog.status='stale';state.workspaceCatalog.generation++;renderCanonicalBrandDetail();});
     assert.equal(await page.evaluate(()=>brandProfileController.state.core.brandCore),'Retained across a catalog refresh');
     await clickKey('Confirm and save Brand Profile');assert.equal(await page.evaluate(()=>brandProfileController.state.core.brandCore),'Retained across a catalog refresh');
     await page.evaluate(()=>{state.workspaceCatalog.status='ready';renderCanonicalBrandDetail();});
     await clickKey('Confirm and save Brand Profile');await page.waitForFunction(()=>!brandProfileController.dirty());
     // An intentionally failing local renderer after a confirmed PUT remains saved.
-    await clickKey('Overview');await page.locator('[data-profile-key="Brand description"]').fill('Saved despite local rendering failure');
+    await openFullBrandProfile(page, 'Foundation');await fillKey('Brand description', 'Saved despite local rendering failure');
     await page.evaluate(()=>{globalThis.r5OriginalSidebar=renderWorkspaceSidebar;renderWorkspaceSidebar=()=>{throw new Error('deliberate reconciliation error');};});
     await clickKey('Confirm and save Brand Profile');await page.waitForFunction(()=>brandProfileController.state.message.startsWith('Brand Profile saved.'));
     assert.equal(await page.evaluate(()=>brandProfileController.dirty()),false);
@@ -175,9 +183,9 @@ async function browserJourney() {
     await page.locator('#brand-workspace-edit-core').fill(JSON.stringify(advancedCore));
     await page.locator('#home-nav-btn').click();await page.getByRole('button',{name:'Save and continue',exact:true}).click();
     await page.waitForFunction(()=>state.activeView==='home');assert.equal(r.db.brands[0].brand_core.brandCore,'Advanced confirmed profile');
-    await page.locator('#brand-core-nav-btn').click();await ready();await clickKey('Overview');
+    await page.locator('#brand-core-nav-btn').click();await ready();await openFullBrandProfile(page, 'Foundation');
     // Dirty navigation: default/Escape keep editing, failed save stays, confirmed save waits.
-    await page.locator('[data-profile-key="Brand description"]').fill('Retain complete draft');await page.locator('#home-nav-btn').click();
+    await fillKey('Brand description', 'Retain complete draft');await page.locator('#home-nav-btn').click();
     await page.locator('#brand-leave-dialog').waitFor();assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Keep editing');
     await page.keyboard.press('Escape');assert.equal(await page.locator('#brand-leave-dialog').count(),0);assert.equal(await page.evaluate(()=>state.activeView),'brand-profile');
     await page.locator('#home-nav-btn').click();await page.getByRole('button',{name:'Keep editing',exact:true}).click();assert.equal(await page.evaluate(()=>brandProfileController.state.core.brandCore),'Retain complete draft');
@@ -186,7 +194,7 @@ async function browserJourney() {
     r.db.failPut=false;pausePut={};await page.getByRole('button',{name:'Save and continue',exact:true}).click();
     await page.waitForFunction(()=>brandProfileController.busy());assert.equal(await page.evaluate(()=>state.activeView),'brand-profile');
     assert(pausePut.release);pausePut.release();pausePut=null;await page.waitForFunction(()=>state.activeView==='home');assert.equal(r.db.brands[0].brand_core.brandCore,'Retain complete draft');
-    await page.locator('#brand-core-nav-btn').click();await ready();await clickKey('Overview');await page.locator('[data-profile-key="Brand description"]').fill('Explicit discard only');
+    await page.locator('#brand-core-nav-btn').click();await ready();await openFullBrandProfile(page, 'Foundation');await fillKey('Brand description', 'Explicit discard only');
     await page.locator('#home-nav-btn').click();assert.equal(await page.evaluate(()=>state.activeView),'brand-profile');await page.getByRole('button',{name:'Discard changes',exact:true}).click();
     await page.waitForFunction(()=>state.activeView==='home');assert.equal(r.db.brands[0].brand_core.brandCore,'Retain complete draft');
     // Sidebar create timeout: the first server response is deliberately lost, retry has the same ID.
@@ -229,7 +237,7 @@ async function browserJourney() {
     const projectAttempts=r.requests.filter(q=>q.path==='/api/projects');assert.equal(projectAttempts.length,2);assert.deepEqual(projectAttempts[0].body,projectAttempts[1].body);
     const projectId=await page.evaluate(()=>projectSetupContext.outcome.board.id), projectBrandId=await page.evaluate(()=>canonicalBrandDetail.brandId);
     const beforeProjectCounts=[r.db.boards.length,r.db.brands.length], posts=r.requests.filter(q=>q.path==='/api/projects').length;
-    await clickKey('Overview');await page.locator('[data-profile-key="Brand description"]').fill('Project reusable profile');r.db.failPut=true;await clickKey('Save Brand Profile and continue');
+    await openFullBrandProfile(page, 'Foundation');await fillKey('Brand description', 'Project reusable profile');r.db.failPut=true;await clickKey('Save Brand Profile and continue');
     await page.waitForFunction(()=>brandProfileController.state.message.includes('Protected Brand saving is unavailable'));assert.equal(await page.evaluate(()=>!!projectSetupContext),true);assert.deepEqual([r.db.boards.length,r.db.brands.length],beforeProjectCounts);
     r.db.failPut=false;await clickKey('Save Brand Profile and continue');await page.waitForFunction(()=>!projectSetupContext);
     assert.equal(await page.evaluate(()=>state.currentBoardId),projectId);assert.equal(new URL(page.url()).pathname,`/boards/${projectId}`);assert.equal(r.db.brands.find(b=>b.id===projectBrandId).brand_core.brandCore,'Project reusable profile');
@@ -244,13 +252,13 @@ async function browserJourney() {
       await page.locator('#workspace-brand-manage').click();let box=await page.locator('#brand-context-menu').boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);assert(await page.locator('#brand-context-menu button').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)));
       await page.keyboard.press('ArrowDown');await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'workspace-brand-manage');
       await page.locator('#workspace-brand-manage').click();await page.locator('#workspace-context-manage').click();assert.equal(await page.locator('#brand-context-menu').count(),0);await page.keyboard.press('Escape');
-      await page.locator('#brand-core-nav-btn').click();await ready();await page.locator('[data-profile-key="Brand name"]').fill('Dirty responsive name');await page.locator('#home-nav-btn').click();
+      await page.locator('#brand-core-nav-btn').click();await ready();await fillKey('Brand name', 'Dirty responsive name');await page.locator('#home-nav-btn').click();
       box=await page.locator('#brand-leave-dialog').boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.getByRole('button',{name:'Keep editing',exact:true}).click();
       await page.locator('#home-nav-btn').click();await page.getByRole('button',{name:'Discard changes',exact:true}).click();
     }
     await page.setViewportSize({width:375,height:900});await page.evaluate(()=>{state.uiLanguage='de';renderWorkspaceSidebar();});await page.locator('#workspace-brand-manage').click();assert(await page.getByRole('menuitem',{name:'Marke erstellen',exact:true}).isVisible());await page.keyboard.press('Escape');
-    await page.locator('#brand-core-nav-btn').click();await ready();await page.locator('[data-profile-key="Brand name"]').fill('Ungespeichert');await page.locator('#home-nav-btn').click();assert(await page.getByRole('heading',{name:'Änderungen vor dem Verlassen speichern?'}).isVisible());await page.getByRole('button',{name:'Weiter bearbeiten',exact:true}).click();
+    await page.locator('#brand-core-nav-btn').click();await ready();await fillKey('Brand name', 'Ungespeichert');await page.locator('#home-nav-btn').click();assert(await page.getByRole('heading',{name:'Änderungen vor dem Verlassen speichern?'}).isVisible());await page.getByRole('button',{name:'Weiter bearbeiten',exact:true}).click();
     await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});assert(await page.locator('.guided-brand-profile').isVisible());
     assert.equal(nativeFail,false,`No native dialogs: ${dialogs}`);assert.deepEqual(errors,[]);assert(!JSON.stringify(r.logs).includes(EMAIL));
     console.log('R5 Chromium: real HTML/app/sidebar/profile/CSS clicks, save/reload/logo retry, local projection failure, internal dirty decisions, idempotent Sidebar create/delete, Board survival, new-project save/handoff, roles, EN/DE, themes, widths, reflow, forced colors and reduced motion passed.');

@@ -486,6 +486,15 @@ jobs:
         run: |
           npm run check:bw50.1
           npm run check:bw50.1:browser
+      - name: Check BW-50.2 Brand Profile navigation and reflow
+        run: npm run check:bw50.2
+      - name: Preserve BW-50.2 fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw50-2-brand-profile-postgres-${{ matrix.postgres }}
+          path: work/bw50-2/screenshots/
+          if-no-files-found: error
       - name: Preserve BW-50.1 Brand DNA consistency screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,5 +1,5 @@
 'use strict';
-const { openFullBrandProfile } = require('./fixtures/home-browser');
+const { revealProfileControl, openFullBrandProfile } = require('./fixtures/home-browser');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright-core');
 const {EMAIL,clone}=require('./fixtures/bw36-13r5-local-runtime');
@@ -17,6 +17,7 @@ const {EMAIL,clone}=require('./fixtures/bw36-13r5-local-runtime');
    await openFullBrandProfile(page);
  const key=k=>page.locator(`[data-profile-key="${k}"]`);
  assert.equal(await key('Prepare enrichment draft').textContent(),language==='de'?'Anreicherung vorbereiten':'Prepare enrichment draft');assert.equal(calls,0,'opening does not infer');const before=clone(f.r.db.brands[0].brand_core),snapshot=clone(f.r.db.boards);
+ await revealProfileControl(key('Prepare enrichment draft'));
  await key('Prepare enrichment draft').click();await page.waitForFunction(()=>{document.querySelector('.brand-suggestion-dialog[open] .fk-btn-primary')?.click();return !brandProfileController.busy();});assert.equal(calls,1);assert.deepEqual(clone(f.r.db.brands[0].brand_core),before);
  assert((await page.locator('.profile-review-counts').textContent()).includes(language==='de'?'1 Verfügbare Vorschläge':'1 Available suggestions'),'missing placeholders are review items rather than available suggestions');
  assert((await page.locator('.profile-proposal h4').allTextContents()).includes(language==='de'?'Werte':'Values'),'module proposal labels use existing locale translations');assert.equal(await key('Confirm and save Brand Profile').count(),1,'footer controls remain rendered');assert.equal(await key('enrichment-brandCore').count(),1,'unrelated suggestions remain reviewable with duplicate modules and saved evidence');if(ambiguous){assert.equal(await key('accept-enrichment-mission').count(),0);assert((await page.locator('.guided-brand-profile').textContent()).includes(language==='de'?'Aktueller Wert nicht verfügbar':'Current value unavailable'));}

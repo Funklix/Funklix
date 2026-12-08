@@ -117,7 +117,9 @@ async function main() {
     await check('Profile Learnings handoff preserves busy and dirty leave guards, Cancel and explicit Discard',async()=>{
       const f=await fixture(),p=f.page;await waitCount(p,73);await action(p,'learnings').click();
       await p.waitForFunction(()=>brandProfileController&&canonicalBrandDetail.status==='ready'&&!brandProfileController.busy());
-      await p.locator('[data-profile-key="Overview"]').click();await p.locator('[data-profile-key="Brand description"]').fill('Unsaved Profile changes');
+      await require('./fixtures/home-browser').openFullBrandProfile(p, 'Foundation');
+      await p.locator('[data-profile-key="builder-edit-brandCore"]').click();
+      await p.locator('[data-profile-key="Brand description"]').fill('Unsaved Profile changes');
       await p.locator('#home-nav-btn').click();await p.locator('#brand-leave-dialog').waitFor();
       assert.equal(await p.evaluate(()=>state.activeView),'brand-profile');await p.keyboard.press('Escape');
       assert.equal(await p.evaluate(()=>brandProfileController.dirty()),true);

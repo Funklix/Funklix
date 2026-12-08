@@ -1118,3 +1118,99 @@ figure.brand-dna-avatar-preview img {
 @media (prefers-reduced-motion: reduce) {
   .profile-consistency, .profile-consistency * { animation: none !important; transition: none !important; }
 }
+
+/* The document Profile has a compact identity and one topic navigation. */
+.guided-brand-profile.profile-topics-active {
+  grid-template-columns: minmax(155px, 208px) minmax(0, 1fr);
+  column-gap: clamp(16px, 3vw, 36px);
+}
+.guided-brand-profile .profile-header {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 18px 112px 18px 18px;
+  background: var(--profile-soft);
+}
+html[data-theme=dark] .guided-brand-profile .profile-header { background: var(--profile-soft); }
+.guided-brand-profile .profile-header .profile-logo {
+  width: 64px;
+  height: 64px;
+  grid-area: auto;
+  border-radius: 14px;
+}
+.guided-brand-profile .profile-header .profile-identity { grid-area: auto; min-width: 0; overflow-wrap: anywhere; }
+.guided-brand-profile .profile-header h3 { margin: 0; font-size: clamp(1.25rem, 2vw, 1.65rem); }
+.guided-brand-profile .profile-header .profile-header-label { margin-top: 0; font-size: .8125rem; }
+.profile-header-statuses { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; padding: 0; margin: 6px 0 0; }
+.profile-header-statuses[hidden] { display: none; }
+.profile-header-statuses li {
+  border: 1px solid var(--profile-border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: var(--fk-color-text-secondary, var(--fk-color-text-primary));
+  font-size: .75rem;
+}
+.guided-brand-profile .profile-header .profile-explore { min-height: 44px; white-space: normal; }
+.guided-brand-profile > .profile-topic-nav { gap: 0; }
+.profile-topic-nav ul { list-style: none; padding: 0; margin: 0; }
+.profile-topic-nav .profile-topic-picker { display: none; }
+.guided-brand-profile .profile-topic-nav button[aria-current=location] {
+  background: var(--profile-soft);
+  color: var(--fk-color-heading);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--profile-accent);
+}
+.profile-topics-active .profile-section > :is(details, .profile-builder-tools, .profile-visual-assets) { min-width: 0; }
+.profile-topics-active .profile-builder-fields { min-width: 0; }
+.profile-topics-active .profile-builder-saved, .profile-overview-grid { overflow-wrap: anywhere; }
+.profile-topics-active .profile-builder-tools details { flex: 1; }
+.profile-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 14px;
+}
+.profile-overview-grid article, .profile-overview-attention {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding: 16px;
+  min-width: 0;
+  border: 1px solid var(--profile-border);
+  border-radius: 14px;
+  background: var(--fk-color-surface-elevated);
+}
+.profile-overview-grid :is(h4, p), .profile-overview-attention :is(h4, p) { margin: 0; }
+.profile-overview-portrait { max-width: 144px; }
+.profile-overview-portrait .profile-avatar-picture { margin: 0; }
+.profile-overview-attention { background: var(--profile-soft); }
+.profile-overview-attention button { justify-self: start; }
+
+@media (max-width: 980px) {
+  .guided-brand-profile .profile-header { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .guided-brand-profile .profile-header .profile-explore { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 768px) {
+  .guided-brand-profile.profile-topics-active { grid-template-columns: minmax(0, 1fr); }
+  .guided-brand-profile .profile-topic-nav ul { display: none; }
+  .guided-brand-profile .profile-topic-picker { display: grid; gap: 6px; min-width: 0; font-size: .875rem; }
+  .profile-topic-picker select {
+    box-sizing: border-box;
+    min-height: 44px;
+    min-width: 0;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--profile-border);
+    border-radius: 10px;
+    background: var(--fk-color-surface-input);
+    color: var(--fk-color-heading);
+    font: inherit;
+  }
+}
+@media (max-width: 600px) {
+  .guided-brand-profile .profile-header { padding: 62px 14px 14px; grid-template-columns: auto minmax(0, 1fr); }
+  .guided-brand-profile .profile-header .profile-logo { width: 48px; height: 48px; }
+  .guided-brand-profile .profile-header .profile-explore { grid-column: 1 / -1; }
+}
+@media (forced-colors: active) {
+  .guided-brand-profile .profile-topic-nav button[aria-current=location] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .profile-header-statuses li, .profile-overview-grid article, .profile-overview-attention { border-color: CanvasText; }
+}
