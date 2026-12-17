@@ -19,17 +19,18 @@ const FAILURE_STATUS={...RETRIEVAL_STATUS,INVALID_INPUT:422,FIELD_REQUIRED:422,I
  MODEL_RESPONSE_TRUNCATED:502,MODEL_RESPONSE_REFUSED:502,MODEL_RESPONSE_TOO_LARGE:502,INVALID_MODEL_JSON:502,INVALID_AI_OUTPUT:502,
  NO_USABLE_WEBSITE_EVIDENCE:422,ENRICHMENT_FAILED:502,TENDRA_WRITE_MAINTENANCE:503};
 // Resolve current identity, Workspace and Brand independently before and after inference.
-async function authorize(input,user){
+async function authorize(input,user,{client}={}){
  const {getBrandAccess,isBrandId}=require('./_brand-access');
  const {pool}=require('./_brands-storage');
+ const db=client||pool;
  const {validateIdentityRow,compareIdentityToSessionEmail}=require('./_app-identity');
  if(!isBrandId(input?.brandId)||!isBrandId(input?.workspaceId)||!Number.isSafeInteger(input.revision)||input.revision<1)throw failure('INVALID_CONTEXT',400);
- const {brand,access}=await getBrandAccess(input.brandId,user);
+ const {brand,access}=await getBrandAccess(input.brandId,user,client?{client,skipEnsure:true}:undefined);
  if(!brand||!access.canEditCanonicalBrand||brand.workspace_id!==input.workspaceId)throw failure('PERMISSION_DENIED',403);
  const email=user.email.trim().toLowerCase();
- const identity=validateIdentityRow((await pool.query('SELECT id, canonical_email, status, revision FROM public.app_identities WHERE canonical_email=$1 ORDER BY id LIMIT 2',[email])).rows);
+ const identity=validateIdentityRow((await db.query('SELECT id, canonical_email, status, revision FROM public.app_identities WHERE canonical_email=$1 ORDER BY id LIMIT 2',[email])).rows);
  if(!identity.ok||!compareIdentityToSessionEmail(identity,email).ok)throw failure('PERMISSION_DENIED',403);
- const membership=(await pool.query(`SELECT m.role,m.status FROM public.workspace_memberships m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.identity_id=$2 AND w.status='active'`,[input.workspaceId,identity.identityId])).rows[0];
+ const membership=(await db.query(`SELECT m.role,m.status FROM public.workspace_memberships m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.identity_id=$2 AND w.status='active'`,[input.workspaceId,identity.identityId])).rows[0];
  if(membership?.status!=='accepted'||!['owner','admin','member','viewer'].includes(membership.role))throw failure('PERMISSION_DENIED',403);
  if(Number(brand.revision)!==input.revision)throw failure('STALE_UPDATE',409);
  return input.intent===consistencyIntent?{...brand,[actorIdentity]:identity.identityId}:brand;

@@ -89,13 +89,17 @@
     return empty(c.value) || typeof c.expected.value !== typeof c.value || Array.isArray(c.value)
       || object(c.expected.value) || /(?:approved|status|type|image|url|asset|logo)/i.test(c.path);
   }
+  const changesBrandKit = command => command.changes.some(change => {
+    const path = parts(change.path);
+    return path[0] === 'brand_core' && path[1] === 'visualBrandKit';
+  });
   // The pending holder belongs to one captured account/Brand/Workspace session.
   async function submit({ fetchImpl, brandId, command, pending, current = () => true, requireReview = false, discoveryId, confirmReview }) {
     const signature = stable(command);
     if (pending?.command && stable({ ...pending.command, mutation_id: command.mutation_id }) === signature) command = pending.command;
     else if (pending) { pending.command = command; pending.token = null; }
     let token = pending?.token;
-    if (!token && (requireReview || command.changes.some(destructive))) {
+    if (!token && (requireReview || changesBrandKit(command) || command.changes.some(destructive))) {
       const response = await fetchImpl(`/api/brands/${brandId}/write-preview`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
       if (!current()) throw new Error('CONTEXT_CHANGED');
       const preview = await response.json();
@@ -141,5 +145,5 @@
     const response=await fetchImpl(`/api/brands/${brandId}/logo`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token?{'X-Brand-Review':token}:{}),...(discoveryId?{'X-Brand-Discovery':discoveryId}:{})},body:JSON.stringify(input)});
     return {response,payload:await response.json().catch(()=>null)};
   }
-  return { CONTRACT, UUID, object, equal, empty, stable, parts, diff, normalize, command, apply, destructive, submit, submitLogo };
+  return { CONTRACT, UUID, object, equal, empty, stable, parts, diff, normalize, command, apply, destructive, changesBrandKit, submit, submitLogo };
 });

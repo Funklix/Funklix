@@ -490,6 +490,15 @@ jobs:
         run: npm run check:bw50.2
       - name: Check BW-50.3 Brand Profile visual and interaction polish
         run: npm run check:bw50.3
+      - name: Check BW-51.1 Smart Brand Kit
+        run: npm run check:bw51.1
+      - name: Preserve BW-51.1 fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw51-1-brand-kit-postgres-${{ matrix.postgres }}
+          path: work/bw51-1/screenshots/
+          if-no-files-found: ignore
       - name: Preserve BW-50.3 fixture screenshots
         if: always()
         uses: actions/upload-artifact@v4

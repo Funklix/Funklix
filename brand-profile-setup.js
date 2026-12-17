@@ -356,6 +356,9 @@
       if (['BRAND_PROTECTION_UNAVAILABLE','WRITE_CONTRACT_REQUIRED'].includes(code)) return 'Protected Brand saving is unavailable. Reload after the update; your inputs are retained.';
       if (code === 'STORAGE_UNAVAILABLE') return 'Logo storage is temporarily unavailable. Your Brand information can still be saved.';
       if (['UNSUPPORTED_FILE', 'FILE_TOO_LARGE'].includes(code)) return 'Choose PNG, JPEG, WebP or GIF, up to 2 MB.';
+      if (code === 'INVALID_BRAND_KIT') return 'Check the Brand Kit fields. Colors need a valid HEX value.';
+      if (code === 'BRAND_KIT_MEDIA_UNAVAILABLE') return 'A draft reference image expired or is unavailable. Remove it and upload it again.';
+      if (code === 'BRAND_KIT_MEDIA_LIMIT') return 'This Brand has reached its reference image storage limit.';
       if (code === 'DATABASE_UNAVAILABLE') return 'The database is temporarily unavailable. Your inputs are retained. Try again.';
       const enrichmentErrors = {
         PROVIDER_UNAVAILABLE: 'The AI provider is temporarily unavailable. Retry, or continue editing manually.',
@@ -1089,6 +1092,14 @@
         if (state.website.trim()) { try { domain = website(state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; return false; } }
         const submitted = draftSignature();
         const core = clone(state.core);
+        const kit = root.FunklixBrandKitContract;
+        if (kit && Object.hasOwn(core, kit.KEY) && !writes.equal(core[kit.KEY], state.brand.brand_core[kit.KEY])) {
+          const value = core[kit.KEY];
+          if (Array.isArray(value?.palette)) for (const color of value.palette) {
+            if (object(color)) color.hex = kit.hex(color.hex) || color.hex;
+          }
+          if (!kit.valid(value)) { state.message = 'Check the Brand Kit fields. Colors need a valid HEX value.'; return false; }
+        }
         if (acceptance) core.brandDNA = acceptance.dna;
         const unchangedBrainWebsite = brainDraft && normalizedWebsite(state.website)
           === normalizedWebsite(state.brand.brand_core?.brandAssets?.domain || state.brand.brand_core?.website || '');
@@ -1378,6 +1389,9 @@
     status: 'Status', customTiles: 'Knowledge modules', title: 'Title', content: 'Content',
     moduleData: 'Module details', founderStory: 'Founder Story',
     mission: 'Mission', vision: 'Vision', values: 'Values', offers: 'Offers', proof: 'Proof',
+    visualBrandKit: 'Brand Kit', palette: 'Brand colors', fonts: 'Typography', hex: 'HEX color',
+    label: 'Color label', role: 'Role', weight: 'Weight', type: 'Reference link type',
+    url: 'Public HTTPS link', category: 'What do you like about this?', notes: 'Creative direction notes',
     colors: 'Colors', typography: 'Typography', references: 'References',
     note: 'Description', description: 'Description', benefit: 'Benefit',
     good: 'Good example', avoid: 'Avoid', dos: 'Do', donts: 'Avoid',
@@ -1503,7 +1517,17 @@
       if (object(value)) {
         let hidden = 0;
         for (const [member, child] of Object.entries(value)) {
-          if (REVIEW_PRIVATE_KEY.test(member) || REVIEW_META_KEYS.includes(member)) continue;
+          if (member === 'id' && key === 'fonts') {
+            const metadata = root.FunklixBrandKitContract?.font(child);
+            if (metadata) node('p', metadata.name, parent);
+          }
+          if (member === 'id' && key === 'references' && value.type === 'upload' && root.FunklixBrandKitContract?.UUID.test(child)) {
+            const image = node('img', '', parent);
+            image.src = '/api/brands/' + previous.id + '/brand-kit?media=' + encodeURIComponent(child);
+            image.alt = value.title || t('Visual reference image');
+            image.className = 'brand-kit-review-image';
+          }
+          if ((member === 'version' && key === 'visualBrandKit') || REVIEW_PRIVATE_KEY.test(member) || REVIEW_META_KEYS.includes(member)) continue;
           if (!Object.hasOwn(REVIEW_LABELS, member)) { hidden++; continue; }
           node('strong', t(REVIEW_LABELS[member]), parent);
           displayValue(child, parent, member);
@@ -1512,11 +1536,18 @@
         return;
       }
       let valueText = String(value);
+      if (['role', 'category', 'type'].includes(key)) {
+        const label = { primary: 'Primary', secondary: 'Secondary', accent: 'Accent', background: 'Background', text: 'Text',
+          additional: 'Additional', heading: 'Heading font', body: 'Body font', display: 'Display font', upload: 'Reference image',
+          image: 'Public image URL', page: 'Public post or page', colors: 'Colors', typography: 'Typography', composition: 'Composition',
+          photography: 'Photography', illustration: 'Illustration', mood: 'Mood', overall: 'Overall style' }[valueText];
+        if (label) valueText = t(label);
+      }
       if (key === 'userApproved' && typeof value === 'boolean') valueText = t(value ? 'Approved' : 'Awaiting approval');
       else if (typeof value === 'boolean') valueText = t(value ? 'Yes' : 'No');
       else if (typeof value === 'string' && ['primaryArchetype', 'secondaryArchetype', 'archetype'].includes(key)
         && Object.hasOwn(ARCHETYPE_MEANINGS, value)) valueText = t(value);
-      else if (['website', 'domain', 'references'].includes(key) && /:\/\//.test(valueText)) {
+      else if (['website', 'domain', 'references', 'url'].includes(key) && /:\/\//.test(valueText)) {
         try {
           const url = new URL(valueText);
           valueText = ['http:', 'https:'].includes(url.protocol) ? url.origin + url.pathname : t('Details unavailable for review');
@@ -1535,6 +1566,7 @@
       const key = path.at(-1);
       const avatarDetails = path[0] === 'brandDNA' && path[1] === 'avatar';
       if (isAvatar && avatarDetails && ['imageUrl', 'userApproved'].includes(key)) return;
+      if (key === 'version' && path[0] === 'visualBrandKit') return;
       if (key === enrichment.KEY) { reviewDecisionChanged = true; return; }
       if (REVIEW_PRIVATE_KEY.test(key) || REVIEW_META_KEYS.includes(key)) return;
       if (!Object.hasOwn(REVIEW_LABELS, key)) {
@@ -1633,6 +1665,7 @@
   function mount(container, options) {
     const doc = container.ownerDocument;
     const session = createSession({ ...options, reviewWrite: input => reviewDialog({ ...input, document: doc, language: options.language }) }), s = session.state;
+    let lastKitFocus = null;
     let fileInput = null, lastFocusKey = null, hasRendered = false, updateWebsiteDraft = () => {};
     let creationField = null;
     const failedAvatarImages = new Set();
@@ -1640,6 +1673,11 @@
     const learnings = root.FunklixBrandLearnings?.create({ brand: s.brand, workspaceId:options.getContext().workspaceId, document: doc, language: options.language, fetchImpl: options.fetchImpl, current: session.current });
     const t = key => root.FunklixLanguage.t(key, options.language());
     function node(tag, text, parent) { const n = doc.createElement(tag); if (text) n.textContent = text; if (parent) parent.append(n); return n; }
+    const smartKit = root.FunklixBrandKit?.create({
+      doc, state: s, current: session.current, generation: () => options.getContext().generation,
+      workspaceId: options.getContext().workspaceId,
+      fetchImpl: options.fetchImpl, t, requestId: options.requestId, save: session.save
+    });
     const announcement = node('div', '', container);
     announcement.className = 'sr-only';
     announcement.setAttribute('role', 'status');
@@ -2450,7 +2488,8 @@
       const field = s.enrichment?.fields[key];
       const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
       const deferred = s.laterFields[key] || record?.decision === 'postponed';
-      if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
+      const legacyAssets = profile && smartKit && key === 'brandAssets';
+      if (!populated && !legacyAssets) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
       if (populated && key !== 'brandAssets') {
         const compact = !field && !unsaved && (typeof value !== 'string' || value.length > (profile ? 420 : 180));
         if (profile && compact && typeof value === 'string') {
@@ -2479,7 +2518,7 @@
           edit.dataset.disclosure = 'builder-edit:'+key;
           edit.open = s.editField === key || unsaved;
           if (edit.open) edit.dataset.keepOpen = '';
-          node('summary', t(populated ? (profile ? 'Edit' : 'Edit saved field') : 'Write myself'), edit).dataset.profileKey = (focused ? 'focused-edit-' : 'builder-edit-')+key;
+          node('summary', t(legacyAssets ? 'Review legacy asset fields' : populated ? (profile ? 'Edit' : 'Edit saved field') : 'Write myself'), edit).dataset.profileKey = (focused ? 'focused-edit-' : 'builder-edit-')+key;
         }
         fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
         button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
@@ -2560,12 +2599,14 @@
       const grid = node('div', '', section);
       grid.className = 'profile-visual-assets';
       const assets = model.fields.find(field => field.key === 'brandAssets').value || {};
+      const showKit = smartKit && !s.builder;
       for (const [key, label, note, empty] of [
         ['logo', 'Brand Logo', '', 'Add your logo when it’s ready.'],
         ['colors', 'Brand colors', 'These colors help people recognize your brand.', 'No colors saved yet.'],
         ['typography', 'Typography', 'Type sets the tone before someone reads a word.', 'No typography saved yet.'],
         ['references', 'Visual references', 'Keep examples and guidelines your team can use.', 'No visual references saved yet.']
       ]) {
+        if (showKit && key !== 'logo') continue;
         const card = node('section', '', grid);
         card.dataset.brandVisual = key;
         node('h4', t(label), card);
@@ -2600,6 +2641,21 @@
             } else readable(reference, item);
           }
         } else readable(assets[key], card);
+      }
+      if (showKit) {
+        const legacy = [assets.colors, assets.typography, assets.references].some(confirmedValue);
+        const kitHost = node('div', '', grid);
+        kitHost.className = 'smart-brand-kit';
+        smartKit.attach(kitHost);
+        if (legacy && s.readOnly) {
+          const values = node('details', '', kitHost);
+          node('summary', t('Review legacy asset fields'), values);
+          for (const [key, label] of [['colors','Colors'], ['typography','Typography'], ['references','References']]) {
+            if (!confirmedValue(assets[key])) continue;
+            node('h5', t(label), values);
+            readable(assets[key], values);
+          }
+        }
       }
     }
     function renderDnaFields(dna, parent) {
@@ -3595,6 +3651,7 @@
     }
 
     function render() {
+      lastKitFocus = doc.activeElement?.dataset?.kitKey || (!s.pending && lastKitFocus);
       const focused = doc.activeElement?.dataset?.profileKey || (s.pending ? lastFocusKey : null);
       const focusedTitle = doc.activeElement && container.querySelector('[data-section-title]') === doc.activeElement;
       if (focused) lastFocusKey = focused;
@@ -3901,7 +3958,7 @@
         else if (!s.dirty) save.className = 'fk-btn fk-btn-secondary';
         button(s.syncRequired || s.reconciliationWarning ? 'Reload saved Brand' : 'Reload latest Brand', actions, () => { void session.reload(); });
       }
-      if (!s.readOnly && s.dirty) button('Discard profile changes', actions, () => { session.discard(); render(); }, 'discard-profile-changes');
+      if (!s.readOnly && s.dirty) button('Discard profile changes', actions, () => { discardProfile(); render(); }, 'discard-profile-changes');
       const continueIn = s.builder === 'review' ? progression : actions;
       if (options.hasProject() || SECTIONS[s.section] === 'Review') button(options.hasProject() ? 'Save Brand Profile and continue' : s.builder === 'review' ? 'Continue to workspace' : 'Back', continueIn, async () => {
         if (options.hasProject() && !s.readOnly) {
@@ -3958,6 +4015,12 @@
         }
         if (!s.pending) lastFocusKey = null;
       } else if (focusedTitle) title.focus({ preventScroll: true });
+      else if (!s.pending && lastKitFocus) {
+        const target = [...container.querySelectorAll('[data-kit-key]')].find(item => item.dataset.kitKey === lastKitFocus);
+        if (target && !target.disabled) target.focus({ preventScroll: true });
+        else if (lastKitFocus === 'save-brand-kit') title.focus({ preventScroll: true });
+        lastKitFocus = null;
+      }
     }
     function renderSafely() {
       try { render(); }
@@ -3983,7 +4046,11 @@
     if (!s.builder && s.creationPhase === null && doc.activeElement?.id === 'brand-workspace-detail-title') {
       container.querySelector('[data-section-title]')?.focus({ preventScroll: true });
     }
-    return { ...session, render: renderSafely, invalidate() { learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
+    function discardProfile() {
+      smartKit?.reset();
+      session.discard();
+    }
+    return { ...session, discard: discardProfile, render: renderSafely, invalidate() { smartKit?.invalidate(); learnings?.invalidate(); session.invalidate(); options.onBusy?.(false); } };
   }
   function leaveDialog({ document: doc = root.document, language, save, proceed }) {
     const existing = doc.getElementById('brand-leave-dialog');
