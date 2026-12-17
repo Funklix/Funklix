@@ -9,7 +9,9 @@
     subtitle:['Build reusable Brand knowledge from confirmed experience.','Bestätigtes Markenwissen aus Erfahrungen aufbauen.'],
     add:['Add learning','Learning hinzufügen'], review:['Needs review','Prüfung erforderlich'], approved:['Approved','Bestätigt'],
     rejected:['Rejected','Abgelehnt'], archived:['Archived','Archiviert'], all:['All','Alle'], active:['Review and approved','Prüfung und bestätigte Learnings'],
-    empty:['No learnings yet. Add a proposal to build confirmed Brand knowledge.','Noch keine Learnings. Mit einem Vorschlag bestätigtes Markenwissen aufbauen.'],
+    emptyTitle:['No learnings yet.','Noch keine Learnings.'],
+    empty:['Capture a useful observation so your team can review it and reuse it in future work.','Halte eine nützliche Beobachtung fest, damit dein Team sie prüfen und später wiederverwenden kann.'],
+    filters:['Filter learnings','Learnings filtern'],
     emptyFilter:['No learnings in this view.','Keine Learnings in dieser Ansicht.'], manual:['Manual','Manuell'], observation:['Campaign observation','Kampagnenbeobachtung'], sourceUnavailable:['Source unavailable','Quelle nicht verfügbar'],
     statement:['Learning statement','Learning-Aussage'], evidence:['Evidence / context (optional)','Belege / Kontext (optional)'],
     save:['Save proposal','Vorschlag speichern'], cancel:['Cancel','Abbrechen'], edit:['Edit','Bearbeiten'],
@@ -72,12 +74,20 @@
         return result;
       } finally { root.clearTimeout(timer); }
     }
-    async function load() {
+    async function load(restoreFilter = false) {
       if (busy || !alive || !options.current()) return;
       busy = true; error = ''; render();
       try { const result = await request(); if (result) { data = result; loaded = true; } }
       catch (e) { error = COPY[e.code] ? e.code : 'DATABASE_UNAVAILABLE'; }
-      finally { busy = false; if (alive) render(); }
+      finally {
+        busy = false;
+        if (alive) {
+          render();
+          if (restoreFilter && host?.isConnected && doc.activeElement === doc.body) {
+            host.querySelector('.learning-filters [aria-pressed="true"], [data-learning-action="retry"]')?.focus();
+          }
+        }
+      }
     }
     function focusOrigin(origin, id) {
       if (origin?.isConnected) origin.focus();
@@ -149,6 +159,7 @@
       });
       save.className='fk-btn fk-btn-primary';
       const cancelButton = button('cancel',actions,cancel);
+      cancelButton.classList.replace('fk-btn-secondary', 'fk-btn-ghost');
       dialog.addEventListener('cancel',event => { event.preventDefault(); cancel(); });
       dialog.addEventListener('keydown',event => {
         if (event.key !== 'Tab') return;
@@ -166,26 +177,40 @@
       if (error) { button('retry',host,load); return; }
       if (!data) return;
       const overview=node('div','',host); overview.className='learning-overview';
-      for (const status of ['proposed','approved','archived']) node('span',`${t(status === 'proposed' ? 'review':status)}: ${data.counts[status] || 0}`,overview);
+      for (const status of ['proposed','approved','archived']) {
+        const metric = node('span','',overview);
+        node('strong',String(data.counts[status] || 0),metric);
+        node('span',t(status === 'proposed' ? 'review':status),metric);
+      }
+      const filters=node('div',''); filters.className='learning-filters'; filters.setAttribute('role','group'); filters.setAttribute('aria-label',t('filters'));
+      const rows=data.learnings.filter(row => filter !== 'active' || ['proposed','approved'].includes(row.status));
+      const empty = node('div',''); empty.className='learning-empty';
+      const isLibraryEmpty = !rows.length && !Object.values(data.counts).some(Boolean);
+      if (isLibraryEmpty) {
+        node('h4',t('emptyTitle'),empty);
+        node('p',t('empty'),empty);
+      } else if (!rows.length) node('p',t('emptyFilter'),empty);
       if (data.can_write) {
-        button('add',host,() => open(null,'create'));
+        const actions = node('div','',isLibraryEmpty ? empty : host); actions.className='learning-actions';
+        button('add',actions,() => open(null,'create')).classList.replace('fk-btn-secondary','fk-btn-primary');
         if (advisor && options.workspaceId) {
-          const find = node('button',root.FunklixLearningAdvisor.COPY.find[options.language()==='de'?1:0],host);
+          const find = node('button',root.FunklixLearningAdvisor.COPY.find[options.language()==='de'?1:0],actions);
           find.type='button'; find.className='fk-btn fk-btn-secondary'; find.dataset.learningAdvisorOpen='true';
           find.addEventListener('click',() => void advisor.open());
         }
       } else node('p',t('readonly'),host);
-      const filters=node('div','',host); filters.className='learning-actions';
+      host.append(filters);
       for (const value of ['active','proposed','approved','rejected','archived','all']) {
-        const b=button(value === 'proposed' ? 'review':value,filters,() => { filter=value; offset=0; void load(); }); b.setAttribute('aria-pressed',String(filter === value));
+        const b=button(value === 'proposed' ? 'review':value,filters,() => { filter=value; offset=0; void load(true); });
+        b.classList.replace('fk-btn-secondary','fk-btn-ghost');
+        b.setAttribute('aria-pressed',String(filter === value));
       }
-      const rows=data.learnings.filter(row => filter !== 'active' || ['proposed','approved'].includes(row.status));
-      if (!rows.length) node('p',t(Object.values(data.counts).some(Boolean) ? 'emptyFilter':'empty'),host);
+      if (!rows.length) host.append(empty);
       for (const row of rows) {
         const card=node('article','',host); card.className=`learning-card learning-${row.status}`; card.dataset.learningId=row.id;
         const title=node('h4',row.statement,card); title.id=`learning-title-${row.id}`; card.setAttribute('aria-labelledby',title.id);
-        node('p',t(row.status === 'proposed' ? 'review':row.status),card);
-        node('p',`${t(row.source_type === 'campaign_observation' ? 'observation':'manual')} · ${person(row.proposer)} · ${date(row.created_at)}`,card);
+        node('p',t(row.status === 'proposed' ? 'review':row.status),card).className='learning-status';
+        node('p',`${t(row.source_type === 'campaign_observation' ? 'observation':'manual')} · ${person(row.proposer)} · ${date(row.created_at)}`,card).className='learning-meta';
         if (row.source_type === 'campaign_observation') node('p',row.source_context?.available ? `${row.source_context.board_name} · ${row.source_context.node_title}` : t('sourceUnavailable'),card);
         if (row.updated_at !== row.created_at) node('p',date(row.updated_at),card);
         if (row.reviewed_at) node('p',`${person(row.reviewer)} · ${date(row.reviewed_at)}`,card);
@@ -199,6 +224,7 @@
         if (data.can_write) { const actions=node('div','',card); actions.className='learning-actions';
           for (const action of row.status === 'proposed' ? ['edit','approve','reject']:row.status === 'approved' ? ['update','archive']:[]) {
             const control=button(action,actions,() => open(row,action)); control.setAttribute('aria-label',`${t(action)}: ${row.statement}`);
+            if (['edit','reject','archive'].includes(action)) control.classList.replace('fk-btn-secondary','fk-btn-ghost');
           }
         }
       }
