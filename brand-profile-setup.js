@@ -2374,18 +2374,20 @@
       const activeDraft = s.enrichment?.revision === s.brand.revision ? s.enrichment : null;
       const results = keys.filter(key => s.enrichment?.fields[key]);
       const targets = generatable.filter(key => !enrichment.isReviewItem(activeDraft?.fields[key]));
+      const hasReview = results.some(key => enrichment.isReviewItem(s.enrichment.fields[key]));
       if (!s.readOnly && generatable.length) {
         const generate = button('Generate suggestions for this section', tools, () => {
           void session.enrichProfile({ action: 'draft', section: step, targetFields: targets, intent: 'improve' }, { guided: true });
         }, 'generate-section-enrichment');
+        if (profile) generate.classList.add('fk-btn', hasReview ? 'fk-btn-secondary' : 'fk-btn-primary');
         generate.disabled ||= !targets.length;
         if (targets.length !== generatable.length) node('p', t('Current drafts stay available while you work on other fields.'), tools);
       }
       const plan = session.enrichmentPlan(step);
-      const hasReview = results.some(key => enrichment.isReviewItem(s.enrichment.fields[key]));
       const bulk = !s.readOnly && hasReview ? button('Accept section suggestions', toolbar, () => {
         void session.acceptSectionEnrichment(step);
       }, 'accept-section-enrichment') : null;
+      if (profile && bulk) bulk.classList.add('fk-btn', 'fk-btn-primary');
       const skipped = node('details', '', toolbar);
       skipped.className = 'profile-review-skipped';
       skipped.dataset.disclosure = 'builder-skipped:'+step;
@@ -2450,7 +2452,10 @@
       const deferred = s.laterFields[key] || record?.decision === 'postponed';
       if (!populated) node('p', t(FIELD_HELP[key]), card).className = 'profile-builder-description';
       if (populated && key !== 'brandAssets') {
-        const compact = !field && !unsaved && (typeof value !== 'string' || value.length > 180);
+        const compact = !field && !unsaved && (typeof value !== 'string' || value.length > (profile ? 420 : 180));
+        if (profile && compact && typeof value === 'string') {
+          node('p', fieldExcerpt(value), card).className = 'profile-field-excerpt';
+        }
         const saved = node(compact ? 'details' : 'div', '', card);
         saved.className = 'profile-builder-saved';
         if (compact) {
@@ -2460,32 +2465,38 @@
         readable(value, saved);
       }
       if (deferred) node('p', t('Deferred for later'), card).className = 'profile-builder-description';
-      if (accepted) sourceDetails(accepted, card, 'builder-saved:'+key,
-        entry.confirmed ? 'View sources' : 'View historical sources');
+      const controls = profile ? node('div', '', card) : card;
+      if (profile) controls.className = 'profile-field-controls';
+      const savedSources = () => {
+        if (accepted) sourceDetails(accepted, controls, 'builder-saved:'+key,
+          entry.confirmed ? 'View sources' : 'View historical sources');
+      };
+      if (!profile) savedSources();
       if (!s.readOnly && current.available && (entry.supported || !enrichment.modules.includes(key))) {
         const collapsed = !focused || enrichment.isSuggestion(field) && !unsaved;
-        const edit = node(collapsed ? 'details' : 'div', '', card);
+        const edit = node(collapsed ? 'details' : 'div', '', controls);
         if (collapsed) {
           edit.dataset.disclosure = 'builder-edit:'+key;
           edit.open = s.editField === key || unsaved;
           if (edit.open) edit.dataset.keepOpen = '';
-          node('summary', t(populated ? 'Edit saved field' : 'Write myself'), edit).dataset.profileKey = (focused ? 'focused-edit-' : 'builder-edit-')+key;
+          node('summary', t(populated ? (profile ? 'Edit' : 'Edit saved field') : 'Write myself'), edit).dataset.profileKey = (focused ? 'focused-edit-' : 'builder-edit-')+key;
         }
         fields(FIELDS[key]?.[0] || 'Foundation', edit, key);
         button('Confirm and save Brand Profile', edit, () => { void session.save(); }, 'builder-save-'+key);
       }
+      if (profile) savedSources();
       fieldEnrichmentFeedback(key, card);
       if (!s.readOnly && field && (enrichment.isReviewItem(field) || activeDraft)) {
         renderDraftField([key,field], card, true, plan, refreshEligibility, true);
       }
       if (!s.readOnly && enrichment.isReviewItem(field) && !activeDraft) node('p', t('Proposal is stale'), card);
       if (focused && s.readOnly) return;
-      const assistance = profile ? node('details', '', card) : card;
+      const assistance = profile ? node('details', '', controls) : card;
       if (profile) {
         assistance.dataset.disclosure = 'profile-assistance:'+key;
         assistance.open = s.questions?.field === key;
         if (assistance.open) assistance.dataset.keepOpen = '';
-        node('summary', t('Field assistance'), assistance).dataset.profileKey = 'assistance-'+key;
+        node('summary', t('AI & field assistance'), assistance).dataset.profileKey = 'assistance-'+key;
       }
       const coaching = node('div', '', assistance);
       coaching.className = 'profile-field-coaching';
@@ -2520,7 +2531,7 @@
         if (s.questionByField[key]?.language === options.language()) { s.questions = s.questionByField[key]; render(); }
         else void session.enrichProfile({ ...scope, action: 'questions', field: key }, { guided: true });
       }, 'questions-'+key);
-      if (!field && !deferred) button('Complete later', actions, () => { s.laterFields[key] = true; render(); }, 'later-'+key);
+      if (!field && !deferred) button('Complete later', actions, () => { s.laterFields[key] = true; render(); }, 'later-'+key).classList.toggle('fk-btn-ghost', profile);
       renderBuilderQuestion(key, assistance, scope, canImprove);
     }
     function renderBuilderDestinations(step, section) {
@@ -3455,6 +3466,7 @@
         const option = node('option', t(name), select);
         option.value = String(index);
         const item = node('li', '', list);
+        if (index === 7) item.className = 'profile-topic-divider';
         const link = button(name, item, () => goToProfile(index), key);
         if (index === s.section) link.setAttribute('aria-current', 'location');
       }
@@ -3468,62 +3480,79 @@
         || Object.keys(s.proposals).length || Object.values(s.enrichment?.fields || {}).some(enrichment.isReviewItem));
     }
 
+    function fieldExcerpt(value) {
+      const sample = Array.from(value).slice(0, 220).join('');
+      return (sample.replace(/\s+\S*$/u, '') || sample)+'…';
+    }
+
     function renderProfileOverview(section, model) {
       const core = s.brand.brand_core;
       const cards = node('div', '', section);
       cards.className = 'profile-overview-grid';
-      function card(label) {
-        const item = node('article', '', cards);
-        node('h4', t(label), item);
+      function group(label, className) {
+        const panel = node('section', '', cards);
+        panel.className = className;
+        node('h4', t(label), panel);
+        return panel;
+      }
+      function card(label, parent, icon) {
+        const item = node('article', '', parent);
+        const heading = node('h5', t(label), item);
+        if (icon !== undefined) sectionIcon(icon, heading);
         return item;
       }
-      function openTopic(item, index, field) {
-        const open = () => {
+      function openTopic(label, item, index, field) {
+        button(label, item, () => {
           goToProfile(index, !field);
-          if (field) container.querySelector('#profile-builder-field-'+field.key)?.focus();
-        };
-        const actions = node('div', '', item);
-        const action = button(index === 1 ? 'Open Brand DNA' : index === 6 ? 'Open Brand Avatar' : 'Open topic',
-          actions, open, 'overview-open-'+(field?.key || index));
-        if (field) action.setAttribute('aria-label', t('Open topic')+' · '+t(field.label));
+          if (field) container.querySelector('#profile-builder-field-'+field)?.focus();
+        }, 'overview-open-'+(field || index)).classList.add('fk-btn-ghost');
       }
+      const essentials = group('Brand essentials', 'profile-overview-essentials');
+      const links = { brandCore: 'View brand description', valueProposition: 'View value proposition', personas: 'View audience' };
       for (const [key, label] of CREATION_INSIGHTS) {
         const field = model.fields.find(field => field.key === key);
         if (!field?.saved) continue;
-        const item = card(label);
-        node('p', t(field.confirmed ? 'User-confirmed' : 'Saved'), item);
+        const item = card(label, essentials);
+        if (field.confirmed) node('p', t('User-confirmed'), item).className = 'profile-overview-status';
         if (key === 'personas' && Array.isArray(field.value)) {
           const names = field.value.map(persona => persona?.name).filter(name => typeof name === 'string' && name.trim()).join(' · ');
           if (names && names.length <= 180) node('p', names, item);
         }
-        if (typeof field.value === 'string' && field.value.length <= 180) node('p', field.value, item);
+        const text = typeof field.value === 'string' ? field.value : '';
+        if (text && text.length <= 220) node('p', text, item);
         else {
+          if (text) node('p', fieldExcerpt(text), item).className = 'profile-overview-excerpt';
           const value = node('details', '', item);
+          value.dataset.disclosure = 'overview-value:'+key;
           node('summary', t('View saved value'), value);
           readable(field.value, value);
         }
-        openTopic(item, PROFILE_DESTINATIONS[field.chapter], { key, label });
+        openTopic(links[key], item, PROFILE_DESTINATIONS[field.chapter], key);
       }
-      if (!cards.children.length && !model.chapters.brand_dna.approved && !model.avatar) {
-        const empty = card('Start with your brand');
+      if (!essentials.querySelector('article')) {
+        const empty = card('Start with your brand', essentials);
         node('p', t(s.readOnly ? 'No Brand summary has been saved yet.'
           : 'Explore your brand to get started, or add what you already know in Foundation.'), empty);
-        button('Open Foundation', empty, () => goToProfile(FOUNDATION), 'overview-open-foundation');
+        button('Open Foundation', empty, () => goToProfile(FOUNDATION), 'overview-open-foundation').classList.add('fk-btn-ghost');
       }
-      const dna = card('Brand DNA');
+      const personality = group('Brand personality', 'profile-overview-personality');
+      const dna = card('Brand DNA', personality, 1);
       const approved = model.chapters.brand_dna.approved;
       const archetypes = [model.dna?.primaryArchetype, model.dna?.secondaryArchetype].filter(value => typeof value === 'string' && value.trim());
-      node('p', t(approved ? 'Approved' : 'Review and approve your Brand DNA.'), dna);
-      if (approved && archetypes.length) node('p', archetypes.map(t).join(' · '), dna);
+      node('p', t(approved ? 'Approved' : 'Review and approve your Brand DNA.'), dna).classList.toggle('profile-overview-status', approved);
+      if (approved && archetypes.length) node('p', archetypes.map(t).join(' · '), dna).className = 'profile-overview-archetypes';
       if (approved && typeof model.dna.personality === 'string' && model.dna.personality.trim()) {
-        const description = node('details', '', dna);
-        node('summary', t('Brand personality'), description);
-        readable(model.dna.personality, description);
+        if (model.dna.personality.length <= 220) node('p', model.dna.personality, dna);
+        else {
+          const description = node('details', '', dna);
+          node('summary', t('View saved value'), description);
+          readable(model.dna.personality, description);
+        }
       }
-      openTopic(dna, 1);
-      const avatar = card('Brand Avatar');
+      openTopic('Explore Brand DNA', dna, 1);
+      const avatar = card('Brand Avatar', personality, 6);
       if (model.avatar) {
-        node('p', t('Approved'), avatar);
+        node('p', t('Approved'), avatar).className = 'profile-overview-status';
         const portrait = node('div', '', avatar); portrait.className = 'profile-overview-portrait';
         renderJourneyAvatarImage(portrait, model.avatar, { compact: true });
       } else {
@@ -3531,12 +3560,13 @@
           : avatarCanGenerate(core.brandDNA) ? 'Create a portrait from your approved Brand DNA.'
           : 'Approve Brand DNA to create a portrait.'), avatar);
       }
-      openTopic(avatar, 6);
+      openTopic(model.avatar ? 'Meet your Avatar' : 'Open Brand Avatar', avatar, 6);
       if (!s.readOnly && pendingProfileReviews(model)) {
         const attention = node('aside', '', section);
         attention.className = 'profile-overview-attention';
-        node('h4', t('Review'), attention);
-        node('p', t('There are drafts or changes to review.'), attention);
+        const copy = node('div', '', attention);
+        node('h4', t('Brand items to review'), copy);
+        node('p', t('There are drafts or changes to review.'), copy);
         button('Open review', attention, () => goToProfile(10), 'overview-open-review');
       }
     }
@@ -3654,6 +3684,7 @@
         });
       }
       const section = node('section', '', container); section.className = 'profile-section';
+      if (!step) section.dataset.profileTopic = String(s.section);
       const intro = step ? node('header', '', section) : section;
       let chapterState, chapterCounts, progression, updateReview;
       if (step) {
@@ -3867,6 +3898,7 @@
       if (!s.readOnly) {
         const save = button('Confirm and save Brand Profile', actions, () => { void session.save(); });
         if (step) save.classList.remove('fk-btn-primary');
+        else if (!s.dirty) save.className = 'fk-btn fk-btn-secondary';
         button(s.syncRequired || s.reconciliationWarning ? 'Reload saved Brand' : 'Reload latest Brand', actions, () => { void session.reload(); });
       }
       if (!s.readOnly && s.dirty) button('Discard profile changes', actions, () => { session.discard(); render(); }, 'discard-profile-changes');
@@ -3882,7 +3914,7 @@
         try { await options.onContinue(); } finally { s.returning = false; if (session.current()) render(); }
       }).classList.toggle('fk-btn-primary', s.builder === 'review' || options.hasProject());
       if (s.section !== 9 && options.hasSnapshot?.()) button('Campaign Brand Snapshot', actions, () => options.onSnapshot());
-      button('Advanced options', actions, () => options.onAdvanced(session));
+      button('Advanced options', actions, () => options.onAdvanced(session)).classList.toggle('fk-btn-ghost', !step);
       [...container.querySelectorAll('details')].forEach((n, i) => {
         n.dataset.disclosure ||= n.className + ':' + (n.closest('[data-field]')?.dataset.field || n.querySelector('summary')?.textContent || i);
         if (expanded.has(n.dataset.disclosure) && n.dataset.keepOpen === undefined) n.open = expanded.get(n.dataset.disclosure);

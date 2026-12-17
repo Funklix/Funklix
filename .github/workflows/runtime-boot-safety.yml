@@ -488,6 +488,15 @@ jobs:
           npm run check:bw50.1:browser
       - name: Check BW-50.2 Brand Profile navigation and reflow
         run: npm run check:bw50.2
+      - name: Check BW-50.3 Brand Profile visual and interaction polish
+        run: npm run check:bw50.3
+      - name: Preserve BW-50.3 fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw50-3-brand-profile-postgres-${{ matrix.postgres }}
+          path: work/bw50-3/screenshots/
+          if-no-files-found: ignore
       - name: Preserve BW-50.2 fixture screenshots
         if: always()
         uses: actions/upload-artifact@v4

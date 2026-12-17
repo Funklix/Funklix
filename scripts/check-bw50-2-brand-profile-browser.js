@@ -15,7 +15,7 @@ const topics = [
   'Brand Assets', 'Brand DNA', 'Brand Avatar', 'Brand Learnings', 'Team and permissions', 'Campaign Sync', 'Review'
 ];
 
-async function setup(browser, viewer = false) {
+async function setup(browser, viewer = false, prepare = null) {
   const fixture = await makeFixture(browser)({ empty: true, viewer, prepare(runtime) {
     const [brand, empty] = runtime.db.brands;
     brand.name = 'TLDR';
@@ -37,6 +37,7 @@ async function setup(browser, viewer = false) {
     };
     empty.name = 'New Brand';
     empty.brand_core = {};
+    prepare?.(runtime);
     if (viewer) {
       brand.owner_email = 'other@example.test';
       runtime.db.workspaceRole = runtime.db.brandRole = 'viewer';
@@ -186,7 +187,7 @@ async function verifyViewer(browser) {
   } finally { await f.close(); }
 }
 
-async function nativeZoom() {
+async function nativeZoom(output = screenshots, name = '12-native-200-percent') {
   const dir = mkdtempSync(join(tmpdir(), 'bw50-2-zoom-'));
   let session;
   try {
@@ -203,12 +204,18 @@ async function nativeZoom() {
       assert.equal(geometry.dpr, 2);
       assert(Math.abs(geometry.css * 2 - geometry.native) <= 2);
       await fit(f.page);
+      assert(await f.page.evaluate(() => {
+        const explore = document.querySelector('.profile-header .profile-explore').getBoundingClientRect();
+        const close = document.querySelector('#brand-workspace-detail-close').getBoundingClientRect();
+        return explore.right <= close.left || close.right <= explore.left ||
+          explore.bottom <= close.top || close.bottom <= explore.top;
+      }), 'Explore and Close stay separate at 200% zoom');
       await f.page.evaluate(() => document.fonts.ready);
       const cdp = await session.newCDPSession(f.page);
       const capture = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       const image = Buffer.from(capture.data, 'base64');
       assert(Math.abs(image.readUInt32BE(16) - geometry.native) <= 2, 'The screenshot includes the full native viewport');
-      writeFileSync(join(screenshots, '12-native-200-percent.png'), image);
+      writeFileSync(join(output, name+'.png'), image);
     } finally { await f.close(); }
   } finally {
     await session?.close();
@@ -216,7 +223,7 @@ async function nativeZoom() {
   }
 }
 
-(async () => {
+if (require.main === module) (async () => {
   mkdirSync(screenshots, { recursive: true });
   const browser = await chromium.launch(options);
   try { await run(browser); await verifyViewer(browser); }
@@ -224,3 +231,5 @@ async function nativeZoom() {
   await nativeZoom();
   console.log('BW-50.2 Profile navigation, authorization, reflow and Chromium screenshots passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+module.exports = { options, setup, open, fit, nativeZoom };
