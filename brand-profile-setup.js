@@ -3898,7 +3898,7 @@
       if (!s.readOnly) {
         const save = button('Confirm and save Brand Profile', actions, () => { void session.save(); });
         if (step) save.classList.remove('fk-btn-primary');
-        else if (!s.dirty) save.classList.replace('fk-btn-primary', 'fk-btn-secondary');
+        else if (!s.dirty) save.className = 'fk-btn fk-btn-secondary';
         button(s.syncRequired || s.reconciliationWarning ? 'Reload saved Brand' : 'Reload latest Brand', actions, () => { void session.reload(); });
       }
       if (!s.readOnly && s.dirty) button('Discard profile changes', actions, () => { session.discard(); render(); }, 'discard-profile-changes');
