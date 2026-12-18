@@ -149,7 +149,7 @@ async function browserJourney() {
     await page.locator('.brand-suggestion-dialog[open] .fk-btn-primary').click();
     await page.waitForFunction(()=>brandProfileController.state.message==='Logo removed');
     await clickKey('Brand Assets');
-    await page.locator('.guided-brand-profile input[type=file]').setInputFiles({name:'local-logo.png',mimeType:'image/png',buffer:png});
+    await page.locator('.guided-brand-profile input[type=file][data-profile-key="file"]').setInputFiles({name:'local-logo.png',mimeType:'image/png',buffer:png});
     r.setMissingSecret(true); await clickKey('Upload logo');
     await page.waitForFunction(()=>brandProfileController.state.message.includes('Logo storage is temporarily unavailable'));
     assert(await page.locator('.profile-logo-candidate').isVisible());

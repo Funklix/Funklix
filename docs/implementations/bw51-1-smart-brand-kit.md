@@ -78,6 +78,8 @@ The existing generation and posting-visual routes use `gpt-image-1` and upload P
 
 The Chromium flow uses English and German, light and dark themes, keyboard controls, forced colors, reduced motion, a 320 CSS pixel viewport and native 200% zoom. Controls keep visible focus and minimum touch targets, and reference images have accessible labels. `npm run check:bw51.1` runs the focused contract and Chromium suites. The restricted-runtime PostgreSQL suite exercises the migration, signed session, approved versus staged reads, failed and canceled writes, stale revisions, retention, private permissions and unchanged Campaign Snapshots. Existing BW-42 Logo tests cover storage, permissions, upload, replacement and readback. The Browser workflow also checks the independently rendered Logo and verifies its revision and media writes remain unchanged across kit approval.
 
+The local restricted-runtime suite passed all 60 groups on PostgreSQL 17.6 and 18.4. The first hosted run reached the historical Brand Profile entry test, whose unqualified file-input selector selected both Logo and reference uploads. The test now targets the existing Logo field key. Its original upload, retry, permission and Snapshot assertions still apply.
+
 The following images show actual Chromium renders using local, invented Brand and website fixtures. They include an upload and a supported thumbnail through controlled media fixtures. Media policy and database storage are verified separately.
 
 | View | Capture |
