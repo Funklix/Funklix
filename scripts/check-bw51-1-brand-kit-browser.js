@@ -109,14 +109,14 @@ async function run(browser) {
     await key(page, 'color-role-0').selectOption('primary');
     await key(page, 'color-label-0').fill('Studio Blue');
 
-    await key(page, 'discover-colors').click();
+    await key(page, 'refresh-website').click();
     await panel(page, 'colors').getByRole('heading', { name: 'Review website candidates' }).waitFor();
     await shot(page, '02-website-color-candidates', panel(page, 'colors').locator('.brand-kit-candidates'));
     const candidate = value => panel(page, 'colors').locator('.brand-kit-candidate').filter({ hasText: value });
     await candidate('#FFD166').getByRole('button', { name: 'Edit and add' }).click();
     assert(await key(page, 'color-hex-1').evaluate(element => document.activeElement === element));
     await key(page, 'color-label-1').fill('Sunlight');
-    for (const value of ['#FFFFFF', '#242424']) await candidate(value).getByRole('button', { name: 'Accept', exact: true }).click();
+    for (const value of ['#FFFFFF', '#242424']) await candidate(value).getByRole('button', { name: 'Add color', exact: true }).click();
     await candidate('#235A87').getByRole('button', { name: 'Ignore' }).click();
     await panel(page, 'colors').locator('.brand-kit-color').nth(1).getByRole('button', { name: 'Move earlier' }).click();
     assert.equal(await key(page, 'color-hex-0').inputValue(), '#FFD166');
@@ -130,10 +130,11 @@ async function run(browser) {
     await panel(page, 'colors').getByText('Use the color picker or enter a HEX value.').waitFor();
     await shot(page, '04-eyedropper-fallback', panel(page, 'colors').getByText('Use the color picker or enter a HEX value.'));
 
+    await key(page, 'edit-fonts').click();
     await panel(page, 'typography').locator('summary').click();
     await shot(page, '05-type-library', panel(page, 'typography').locator('details'));
-    await key(page, 'discover-fonts').click();
-    await page.getByText('Website font unavailable').waitFor();
+    await key(page, 'refresh-website').click();
+    await panel(page, 'typography').getByText('Website font unavailable').waitFor();
     await panel(page, 'typography').locator('.brand-kit-candidate').filter({ hasText: 'Lora' })
       .getByRole('button', { name: 'Accept', exact: true }).click();
     await key(page, 'font-body').selectOption('source-sans-3');
@@ -149,6 +150,7 @@ async function run(browser) {
     await shot(page, '06-font-pairing', panel(page, 'preview'));
 
     const gallery = panel(page, 'references');
+    await key(page, 'add-reference-image').click();
     await gallery.locator('input[type=file]').setInputFiles({ name: 'studio-light.png', mimeType: 'image/png', buffer: photo });
     await key(page, 'reference-upload').click();
     await page.getByText('Brand Kit request failed. Your inputs are retained. Try again.').waitFor();
@@ -158,6 +160,7 @@ async function run(browser) {
     await gallery.getByLabel('What do you like about this?').selectOption('photography');
     await gallery.getByLabel('Creative direction notes').fill('Use directional daylight.');
     await shot(page, '08-upload-result', gallery.locator('.brand-kit-reference').first(), true);
+    await key(page, 'add-reference-link').click();
     await key(page, 'reference-url').fill('http://127.0.0.1/');
     await gallery.getByRole('button', { name: 'Add reference link' }).click();
     await page.getByText('Enter a public HTTPS link.').waitFor();
@@ -166,6 +169,7 @@ async function run(browser) {
     await gallery.getByRole('button', { name: 'Add reference link' }).click();
     await gallery.getByRole('img', { name: 'Color and light study' }).waitFor();
     await shot(page, '09-public-thumbnail', gallery.locator('.brand-kit-reference').nth(1), true);
+    await key(page, 'add-reference-link').click();
     await gallery.getByLabel('Reference link type').selectOption('page');
     await key(page, 'reference-url').fill('https://public.example/studio-collection');
     await gallery.getByRole('button', { name: 'Add reference link' }).click();
@@ -191,7 +195,9 @@ async function run(browser) {
     await page.locator('[data-profile-key="Reload latest Brand"]').click();
     await page.waitForFunction(() => !brandProfileController.busy());
     assert.match(await gallery.innerText(), /Studio light|Reference title/);
-    assert.equal(await gallery.getByLabel('Creative direction notes').first().inputValue(), 'Use directional daylight.');
+    const details = gallery.locator('.brand-kit-reference details').first();
+    if (!await details.evaluate(node => node.open)) await details.locator('summary').click();
+    assert.equal(await details.getByLabel('Creative direction notes').inputValue(), 'Use directional daylight.');
     assert.equal(r.storageRequests.filter(method => method !== 'GET').length, 0);
     assert.deepEqual(r.db.brands[0].brand_core.brandAssets, before.brandAssets);
     assert.equal(r.db.brands[0].logo_revision, 1);
@@ -205,7 +211,7 @@ async function run(browser) {
     await page.setViewportSize({ width: 320, height: 900 });
     await fit(page);
     assert(await panel(page, 'colors').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-    await page.getByRole('button', { name: 'Farben von Website erkennen' }).waitFor();
+    await page.getByRole('button', { name: 'Von Website aktualisieren' }).waitFor();
     await shot(page, '13-german-mobile', panel(page, 'preview'));
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.evaluate(() => {
@@ -227,7 +233,7 @@ async function run(browser) {
     assert(accessible.height >= 44);
 
     const held = transport.hold();
-    await key(page, 'discover-colors').click();
+    await key(page, 'refresh-website').click();
     await held.ready;
     await page.getByRole('button', { name: 'Cancel request' }).click();
     held.release();

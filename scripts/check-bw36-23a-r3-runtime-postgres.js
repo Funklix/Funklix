@@ -79,6 +79,7 @@ let groups=0;async function check(name,fn){await fn();console.log('PASS '+name);
   });
   await check('BW-51.1 private media, signed Brand Kit writes and stable Campaign Snapshots', async () => {
     await require('./fixtures/bw51-1-brand-kit-postgres')({ db, root, email, workspaceId: W, boardId: board });
+    await require('./fixtures/bw51-1-r1-brand-kit-postgres')({ db, root, email, workspaceId: W });
   });
   await check('Board Canvas, editors and public-sharing persistence',async()=>{
    await db.query("UPDATE boards SET canvas_json=$2,public_view_enabled=true,public_view_token_hash=$3,public_view_token_created_at=now() WHERE id=$1",[board,{nodes:[{id:'fixture'}],edges:[]},'a'.repeat(64)]);
