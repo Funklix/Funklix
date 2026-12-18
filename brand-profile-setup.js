@@ -331,6 +331,16 @@
       }
       return next;
     }
+    function rebaseCore(previous, local, confirmed) {
+      const rebased = rebaseDraft(previous, local, confirmed);
+      const kit = root.FunklixBrandKitContract;
+      if (kit && !Object.hasOwn(previous, kit.KEY) && Object.hasOwn(local, kit.KEY) && Object.hasOwn(confirmed, kit.KEY)) {
+        // The first local edit materializes empty collections for the other sections.
+        // Compare those defaults to the same empty baseline before rebasing.
+        rebased[kit.KEY] = rebaseDraft(kit.empty(), local[kit.KEY], confirmed[kit.KEY]);
+      }
+      return rebased;
+    }
     function normalizedWebsite(value) { try { return website(value); } catch { return String(value || '').trim(); } }
     // Compatibility writes cannot latch the leaving guard after a confirmed save.
     Object.defineProperty(state, 'dirty', { get: () => contentDirty(), set() {}, enumerable: true });
@@ -473,7 +483,7 @@
           if (latest) {
             // Rebase only untouched draft fields. Keep genuine manual edits for their own save.
             const prior = editableCore(previous.brand_core), local = editableCore(state.core), fresh = editableCore(latest.brand_core);
-            state.core = rebaseDraft(prior, local, fresh);
+            state.core = rebaseCore(prior, local, fresh);
             if (state.name.trim() === previous.name.trim()) state.name = latest.name;
             if (normalizedWebsite(state.website) === normalizedWebsite(previous.brand_core?.brandAssets?.domain || previous.brand_core?.website)) state.website = latest.brand_core?.brandAssets?.domain || latest.brand_core?.website || '';
             state.brand = latest;
@@ -1075,9 +1085,9 @@
       changed();
       return true;
     }
-    function save(acceptance = null) {
-      return run('Saving Brand Profile…', async () => {
-        if (brainDraft && (state.brand.revision !== brainDraft.revision
+    function save(acceptance = null, kitOnly = false) {
+      return run(kitOnly ? 'Saving Brand Kit…' : 'Saving Brand Profile…', async () => {
+        if (!kitOnly && brainDraft && (state.brand.revision !== brainDraft.revision
           || !writes.equal(Object.hasOwn(state.brand.brand_core, 'valueProposition')
             ? { exists: true, value: state.brand.brand_core.valueProposition } : { exists: false }, brainDraft.expected)
           || !await brainDraft.revalidate())) {
@@ -1086,13 +1096,18 @@
             : 'This proposal is stale. Return to the conversation and compare again. Your inputs are retained.';
           return false;
         }
-        const name = brainDraft && state.name === state.brand.name ? state.brand.name : state.name.trim();
+        const name = kitOnly || brainDraft && state.name === state.brand.name ? state.brand.name : state.name.trim();
         if (!name.trim() || name.length > 160) { state.message = 'Enter a Brand name between 1 and 160 characters.'; return false; }
-        let domain = '';
-        if (state.website.trim()) { try { domain = website(state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; return false; } }
+        let domain = kitOnly ? normalizedWebsite(savedWebsite(state.brand)) : '';
+        if (!kitOnly && state.website.trim()) { try { domain = website(state.website); } catch { state.message = 'Enter a valid public HTTPS website.'; return false; } }
         const submitted = draftSignature();
-        const core = clone(state.core);
         const kit = root.FunklixBrandKitContract;
+        const core = clone(kitOnly ? state.brand.brand_core : state.core);
+        if (kitOnly) core[kit.KEY] = clone(state.core[kit.KEY]);
+        if (acceptance && kit) {
+          if (Object.hasOwn(state.brand.brand_core, kit.KEY)) core[kit.KEY] = clone(state.brand.brand_core[kit.KEY]);
+          else delete core[kit.KEY];
+        }
         if (kit && Object.hasOwn(core, kit.KEY) && !writes.equal(core[kit.KEY], state.brand.brand_core[kit.KEY])) {
           const value = core[kit.KEY];
           if (Array.isArray(value?.palette)) for (const color of value.palette) {
@@ -1103,8 +1118,8 @@
         if (acceptance) core.brandDNA = acceptance.dna;
         const unchangedBrainWebsite = brainDraft && normalizedWebsite(state.website)
           === normalizedWebsite(state.brand.brand_core?.brandAssets?.domain || state.brand.brand_core?.website || '');
-        if (!unchangedBrainWebsite && (object(core.brandAssets) || domain)) core.brandAssets = { ...(object(core.brandAssets) ? core.brandAssets : {}), domain };
-        const websiteChanged = normalizedWebsite(state.website) !== normalizedWebsite(state.brand.brand_core?.brandAssets?.domain || state.brand.brand_core?.website || '');
+        if (!kitOnly && !unchangedBrainWebsite && (object(core.brandAssets) || domain)) core.brandAssets = { ...(object(core.brandAssets) ? core.brandAssets : {}), domain };
+        const websiteChanged = !kitOnly && normalizedWebsite(state.website) !== normalizedWebsite(state.brand.brand_core?.brandAssets?.domain || state.brand.brand_core?.website || '');
         if (websiteChanged && !domain && typeof core.website === 'string') core.website = '';
         const revision = state.brand.revision;
         // UI defaults are presentation; unchanged defaults never become write intent.
@@ -1121,19 +1136,28 @@
         const brand = await verifyBrand();
         if (!brand || !validateBrand(brand, state.brand.id) || brand.revision !== revision + (command.changes.length ? 1 : 0) || brand.name !== name
           || !writes.equal(brand.brand_core, expectedCore) || brand.logo_revision !== state.brand.logo_revision || brand.logo_url !== state.brand.logo_url) {
-          // Reload must rebase an unverified approval from the last confirmed revision.
-          if (!acceptance) state.brand = result.payload;
+          // Retain the last confirmed baseline until reload verifies the current revision.
           state.syncRequired = true;
           state.message = 'Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.';
           return false;
         }
         state.brand = brand;
-        brainDraft = null;
-        // Inputs may change during an in-flight save. Clear only the submitted draft.
-        if (draftSignature() === submitted) { state.name = brand.name; state.core = editableCore(brand.brand_core); state.website = domain; }
+        if (!kitOnly) brainDraft = null;
+        if (kitOnly || acceptance && kit) {
+          const fresh = editableCore(brand.brand_core);
+          if (kitOnly) state.core[kit.KEY] = fresh[kit.KEY];
+          else {
+            const localKit = state.core[kit.KEY];
+            state.core = fresh;
+            if (localKit !== undefined) state.core[kit.KEY] = localKit;
+            state.name = brand.name; state.website = domain;
+          }
+        } else if (draftSignature() === submitted) {
+          state.name = brand.name; state.core = editableCore(brand.brand_core); state.website = domain;
+        }
         baseline = stable({ name: brand.name.trim(), website: domain, core: editableCore(brand.brand_core) });
         state.dirty = contentDirty();
-        state.message = state.dirty ? 'Brand Profile saved. Your newer edits are retained.' : 'Brand Profile saved';
+        state.message = kitOnly ? 'Brand Kit saved' : state.dirty ? 'Brand Profile saved. Your newer edits are retained.' : 'Brand Profile saved';
         // Confirmation is authoritative. A later projection failure cannot undo it.
         try { await onSave(brand); state.reconciliationWarning = false; }
         catch { state.reconciliationWarning = true; state.message = 'Brand Profile saved. Refresh the view if the update is not visible everywhere yet.'; }
@@ -1250,9 +1274,15 @@
         const brand = await response.json().catch(() => null);
         if (!current()) return false;
         if (!response.ok || !validateBrand(brand, state.brand.id)) { state.message = errorText(response, 'Brand Profile could not be loaded. Retry.'); return false; }
-        // Refresh untouched fields; preserve only genuine local edits against the latest baseline.
         const previous = state.brand;
-        state.core = rebaseDraft(editableCore(previous.brand_core), state.core, editableCore(brand.brand_core));
+        const kit = root.FunklixBrandKitContract;
+        if (kit && (Object.hasOwn(previous.brand_core, kit.KEY) || Object.hasOwn(brand.brand_core, kit.KEY))
+          && !kit.valid(brand.brand_core[kit.KEY])) {
+          state.message = 'The saved Brand Kit could not be verified. Your inputs are retained.';
+          return false;
+        }
+        // Refresh untouched fields; preserve only genuine local edits against the latest baseline.
+        state.core = rebaseCore(editableCore(previous.brand_core), state.core, editableCore(brand.brand_core));
         if (state.name.trim() === previous.name.trim()) state.name = brand.name;
         if (normalizedWebsite(state.website) === normalizedWebsite(previous.brand_core?.brandAssets?.domain || previous.brand_core?.website)) state.website = brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || '';
         for (const [key, value] of Object.entries(state.proposals)) if (stable(proposalValue(brand.brand_core, key, value)) === stable(brand.brand_core[key])) keepResolved(key);
@@ -1369,7 +1399,7 @@
       captured.generation = live.generation;
       return true;
     }
-    return { state, current, discover, loadDiscovery, cancelDiscovery, changeDiscovery, approveIdentity, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
+    return { state, current, discover, loadDiscovery, cancelDiscovery, changeDiscovery, approveIdentity, belongsToAccount(account) { return account === captured.account; }, refreshContext, founderTile, stageFounderNarrative, generateFounder, acceptFounder, analyze, enrichProfile, editEnrichment, decideEnrichment, enrichmentPlan, acceptAllEnrichment, acceptSectionEnrichment, clearEnrichment, save: () => save(), saveKit: () => save(null, true), upload, removeLogo, useLogo, chooseFile, applyProposal, keepProposal, retryAutomatic, reload,
       reviewConsistency, consistencyPlan, consistencyIsCurrent, decideConsistency, saveConsistency,
       cancelConsistency() { consistencyController?.abort(); },
       discard, stageValueProposition, requestDna, generateDna, acceptDna: () => acceptPersonality('dna'),
@@ -1676,7 +1706,7 @@
     const smartKit = root.FunklixBrandKit?.create({
       doc, state: s, current: session.current, generation: () => options.getContext().generation,
       workspaceId: options.getContext().workspaceId,
-      fetchImpl: options.fetchImpl, t, requestId: options.requestId, save: session.save
+      fetchImpl: options.fetchImpl, t, requestId: options.requestId, save: session.saveKit
     });
     const announcement = node('div', '', container);
     announcement.className = 'sr-only';
@@ -3428,6 +3458,12 @@
           const actions = node('div', '', section); actions.className = 'creation-actions creation-phase-actions';
           const next = button('Continue to brand overview', actions, () => goToCreation(1), 'creation-next');
           next.className = overview.querySelector('[data-primary]') ? 'creation-secondary' : 'fk-btn fk-btn-primary';
+          if (smartKit && !s.readOnly && !stale && record?.domain === savedWebsite(s.brand)) {
+            button('Review website colors and fonts', actions, () => {
+              goToProfile(SECTIONS.indexOf('Brand Assets'));
+              smartKit.discover();
+            }, 'creation-review-website-styles').className = 'creation-secondary';
+          }
           if (!s.readOnly) button('Research again', actions, () => {
             s.creationRescan = true; s.creationManual = false; render();
             container.querySelector('.creation-form input')?.focus();

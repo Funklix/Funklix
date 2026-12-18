@@ -56,6 +56,7 @@ async function run() {
   const deps = fixture();
   const colors = await discover(website, deps);
   assert.deepEqual(deps.calls, [website + 'robots.txt', website, website + 'brand.css']);
+  assert.equal(colors.sourceUrl, website);
   assert.equal(colors.colors[0].hex, '#235A87');
   assert.equal(colors.colors[0].role, 'primary');
   assert(colors.colors.some(color => color.hex === '#431877' && color.source.evidence === 'theme-color'));
