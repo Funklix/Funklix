@@ -147,7 +147,8 @@ async function run(browser, initialKit) {
         const candidate = section(page, 'typography').locator('.brand-kit-candidate');
         await candidate.waitFor();
         assert.equal(await candidate.getByRole('button', { name: 'Accept', exact: true }).count(), 0);
-        await candidate.getByRole('button', { name: 'Replace Lora', exact: true }).click();
+        await candidate.getByRole('button', { name: 'Replace Lora', exact: true }).press('Enter');
+        assert(await key(page, 'edit-fonts').evaluate(element => document.activeElement === element));
       });
       await changeSection('references', async () => {
         const details = gallery.locator('details').last();

@@ -352,7 +352,7 @@
       const selection = { role, id, weight: weight || selected?.weights[0], source };
       if (position === -1 && selected) fonts.push(selection);
       else if (position !== -1) fonts.splice(position, 1, ...(selected ? [selection] : []));
-      change({ ...data(), fonts }, true, 'font-' + role);
+      change({ ...data(), fonts }, true, editingFonts ? 'font-' + role : 'edit-fonts');
     }
     function setFont(element, selection, text, failureStatus) {
       const font = selection && kit.font(selection.id);
