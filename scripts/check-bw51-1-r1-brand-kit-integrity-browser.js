@@ -218,8 +218,36 @@ async function run(browser, initialKit) {
   } finally { capturedWrites.length = 0; await close(); }
 }
 
+async function onboarding(browser) {
+  const { r, page, close } = await setup(browser);
+  const website = 'https://tldr.example/';
+  const before = (await r.request('GET', endpoint)).body;
+  try {
+    await page.route('**' + endpoint + '/discovery?*', route => route.fulfill({ json: { discovery: {
+      domain: website, revision: before.revision, identity: {}, review: { name: 'accepted', website: 'accepted', logo: 'accepted' }
+    } } }));
+    let scans = 0;
+    await page.route('**' + endpoint + '/brand-kit', route => {
+      scans++;
+      assert.deepEqual(route.request().postDataJSON(), { action: 'discover', revision: before.revision, workspaceId: W });
+      return route.fulfill({ json: { version: 1, sourceUrl: website, colors: [color] } });
+    });
+    await page.evaluate(({ id, workspace_id }) => openRegularBrandProfile({ id, workspace_id }, null, true), { id: B, workspace_id: W });
+    await page.locator('[data-profile-key="creation-phase-0"]').click();
+    const action = page.getByRole('button', { name: 'Review website colors and fonts' });
+    await action.waitFor();
+    assert.equal(scans, 0);
+    await action.click();
+    await page.getByText('New suggestions found', { exact: true }).waitFor();
+    await page.locator('.brand-kit-candidate').getByText(color.hex + ' · Accent').waitFor();
+    assert.equal(scans, 1);
+    assert.deepEqual((await r.request('GET', endpoint)).body, before);
+    console.log('Brand Creation reached visual suggestions from the confirmed website without a canonical write.');
+  } finally { await close(); }
+}
+
 (async () => {
   mkdirSync(output, { recursive: true });
   const browser = await chromium.launch(options);
-  try { await run(browser, true); await run(browser, false); } finally { await browser.close(); }
+  try { await run(browser, true); await run(browser, false); await onboarding(browser); } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

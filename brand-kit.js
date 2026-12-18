@@ -492,6 +492,7 @@
         } else fallback();
         const title = node('strong', card, item.title || t('Visual reference image'));
         const details = node('details', card);
+        details.dataset.disclosure = 'brand-kit-reference-' + item.id;
         details.open = openReferences.has(item.id);
         details.addEventListener('toggle', () => {
           if (!details.isConnected) return;

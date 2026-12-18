@@ -70,7 +70,7 @@ With separate production authorization, an operator can scope a read-only audit 
 
 ## Verification and limits
 
-Local checks passed for BW-51.1, BW-50.1–50.3 Profile, BW-49.1–49.4 Brand Creation and Avatar, BW-36.23A protected writes and recovery, BW-36.12 and BW-36.13R5R3/R4 Logo, BW-12 Snapshot provenance, and BW-36.22B2/B3 Living Workspace. Chromium coverage includes English and German, light and dark themes, keyboard input and focus, 320px reflow, and native 200% zoom.
+Local checks passed for BW-51.1, BW-50.1–50.3 Profile, BW-49.1–49.4 Brand Creation and Avatar, BW-36.23A protected writes and recovery, BW-36.12 and BW-36.13R5R3/R4 Logo, BW-12 Snapshot provenance, and BW-36.22B2/B3 Living Workspace. The restricted-runtime database suite passed all 60 groups on PostgreSQL 17.6 and all 60 on 18.4. Chromium coverage includes English and German, light and dark themes, keyboard input and focus, 320px reflow, and native 200% zoom.
 
 The focused tests run as `npm run check:bw51.1`. The real database checks run through `npm run check:bw36.23ar3:postgres`. Runtime Boot Safety runs the repository regressions and both checks against PostgreSQL 17.6 and 18.4.
 
