@@ -165,7 +165,18 @@ async function browserJourney(runtimeOptions) {
     assert.equal(await page.locator('.profile-topic-nav [data-readiness]').count(), 0, 'Readiness is no longer shown in the Profile navigation');
     for (const section of profile.SECTIONS) assert(await key(section).isVisible());
     assert.equal(await key('Overview').getAttribute('aria-current'), 'location');
-    await page.evaluate(() => { const node = document.createElement('div'); node.id = 'logo-race-fixture'; document.body.append(node); FunklixBrandLogo.render(node, { name: 'Ä Brand', logo_url: '/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1', logo_revision: 2 }); const old = node.querySelector('img'); FunklixBrandLogo.render(node, { name: 'Appics', logo_url: '/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1', logo_revision: 1 }); old.dispatchEvent(new Event('error')); });
+    await page.evaluate(() => {
+      const node = document.createElement('div');
+      node.id = 'logo-race-fixture';
+      document.body.append(node);
+      // Use the current revision so an actual stale-URL 409 cannot preempt the
+      // controlled error events after the replacement scenario.
+      const current = brandProfileController.state.brand;
+      FunklixBrandLogo.render(node, { ...current, name: 'Ä Brand' });
+      const old = node.querySelector('img');
+      FunklixBrandLogo.render(node, { ...current, name: 'Appics' });
+      old.dispatchEvent(new Event('error'));
+    });
     assert.equal(await page.locator('#logo-race-fixture img').count(), 1, 'Stale image errors cannot remove the current logo');
     await page.locator('#logo-race-fixture img').evaluate(img => img.dispatchEvent(new Event('error'))); assert.equal(await page.locator('#logo-race-fixture').textContent(), 'A'); await page.locator('#logo-race-fixture').evaluate(n => n.remove());
     for (const theme of ['light','dark']) for (const width of [320,375,768,1440,720]) {

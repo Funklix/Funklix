@@ -1,3 +1,4 @@
+const brandKit = require('../brand-kit-contract');
 const { getArchetypeGuidance } = require("./_archetype-guidance");
 
 const MAX_TEXT_LENGTH = 900;
@@ -91,6 +92,12 @@ function hasMeaningfulValue(value) {
 function normalizeBrandBrainData(brandBrainData = {}) {
   const data = brandBrainData && typeof brandBrainData === "object" ? brandBrainData : {};
   const brandAssets = data.brandAssets && typeof data.brandAssets === "object" ? data.brandAssets : {};
+  const visualKit = brandKit.project(data);
+  const palette = visualKit?.palette.slice(0, 10).map(color => cleanText(
+    [color.role, color.hex, color.label].filter(Boolean).join(' '), 110));
+  const pairing = visualKit?.fonts.map(font => [font.role, font.name, font.weight].join(' ')).join(', ');
+  const direction = visualKit?.references.filter(item => item.category || item.notes).slice(0, 6)
+    .map(item => cleanText([item.category, item.notes].filter(Boolean).join(' '), 160));
   const dosAndDonts = data.dosAndDonts && typeof data.dosAndDonts === "object" ? data.dosAndDonts : {};
   const voiceExamples = data.brandVoiceExamples && typeof data.brandVoiceExamples === "object" ? data.brandVoiceExamples : {};
   const brandDNA = data.brandDNA && typeof data.brandDNA === "object" ? data.brandDNA : {};
@@ -133,7 +140,10 @@ function normalizeBrandBrainData(brandBrainData = {}) {
       logo: cleanText(brandAssets.logo, 300),
       colors: cleanList(brandAssets.colors, 10),
       typography: cleanText(brandAssets.typography, 300),
-      references: cleanList(brandAssets.references, 6)
+      references: cleanList(brandAssets.references, 6),
+      ...(palette?.length ? { approvedPalette: palette } : {}),
+      ...(pairing ? { selectedFonts: cleanText(pairing, 240) } : {}),
+      ...(direction?.length ? { userReferenceDirection: direction } : {})
     },
     brandVoiceExamples: {
       good: cleanText(voiceExamples.good, 500),

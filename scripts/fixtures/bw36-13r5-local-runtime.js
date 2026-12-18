@@ -33,6 +33,8 @@ function runtime(options = {}) {
     if (sql.startsWith('BEGIN')) { assert.equal(tx, null, 'No overlapping fixture transaction'); tx = clone({ brands: db.brands, boards: db.boards, commands: db.commands, history: db.history }); return rows([]); }
     if (sql === 'COMMIT') { if (db.failCommit) throw new Error('local commit failure'); if (tx) Object.assign(db, tx); tx = null; return rows([]); }
     if (sql === 'ROLLBACK') { tx = null; return rows([]); }
+    const injectedResult = db.fixtureQuery?.(sql, args);
+    if (injectedResult) return injectedResult;
     const protectedResult = protectedQuery(sql, args, { state, db, email: EMAIL, workspace: W, now });
     if (protectedResult) return protectedResult;
     if (/^(?:INSERT INTO|UPDATE|DELETE FROM) (?:public\.)?brands\b/.test(sql)) throw new Error('Unprotected Brand mutation forbidden in fixture');

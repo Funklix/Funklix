@@ -5,6 +5,7 @@
     "pg": "^8.13.1"
   },
   "scripts": {
+    "check:bw51.1": "node scripts/check-bw51-1-brand-kit.js && node scripts/check-bw51-1-brand-kit-browser.js",
     "check:bw50.3": "node scripts/check-bw50-3-brand-profile-visual-browser.js",
     "check:bw50.2": "node scripts/check-bw50-2-brand-profile-browser.js",
     "check:bw42": "node scripts/check-bw42-brand-profile-browser.js",

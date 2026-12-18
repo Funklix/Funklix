@@ -158,7 +158,7 @@ async function retrieveWebsiteText(input, options = {}) {
       diagnostics.stage = 'address_selection';
       diagnostics.addressSelected = true;
       diagnostics.addressFamily = addresses[0].family;
-      const accept = options.documentType === 'robots' ? 'text/plain' : options.documentType === 'sitemap' ? 'application/xml, text/xml, application/xhtml+xml' : 'text/html, application/xhtml+xml';
+      const accept = options.documentType === 'stylesheet' ? 'text/css' : options.documentType === 'robots' ? 'text/plain' : options.documentType === 'sitemap' ? 'application/xml, text/xml, application/xhtml+xml' : 'text/html, application/xhtml+xml';
       const response = await requestOnce(url, addresses, { signal: controller.signal, requestImpl: options.requestImpl, diagnostics, accept });
       const status = Number(response.statusCode || 0);
       if ([301, 302, 303, 307, 308].includes(status)) {
@@ -172,13 +172,13 @@ async function retrieveWebsiteText(input, options = {}) {
       }
       if (status < 200 || status >= 300) { response.destroy(); const error = new WebsiteRetrievalError('http_error', 'The webpage did not return a successful response.'); error.httpStatus = status; throw error; }
       const type = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-      const types = options.documentType === 'robots' ? ['text/plain'] : options.documentType === 'sitemap' ? ['application/xml', 'text/xml', 'application/xhtml+xml'] : ['text/html', 'application/xhtml+xml'];
+      const types = options.documentType === 'stylesheet' ? ['text/css'] : options.documentType === 'robots' ? ['text/plain'] : options.documentType === 'sitemap' ? ['application/xml', 'text/xml', 'application/xhtml+xml'] : ['text/html', 'application/xhtml+xml'];
       if (!types.includes(type)) { response.destroy(); throw new WebsiteRetrievalError('unsupported_content_type', 'Only HTML webpages are supported.'); }
       const html = await readBounded(response, options.maxResponseBytes ?? MAX_RESPONSE_BYTES, options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES, diagnostics);
       if (options.documentType) return { source: { url: url.href }, internalDocument: html };
       // Analysis needs navigation even on a script-only/empty page. The public
       // specific-page extractor retains its original empty-content behavior.
-      if (options.includeHtml && options.allowEmpty) return { source: { url: url.href }, internalHtml: html, internalPolicy: { nofollow: /(?:nofollow|none)/i.test(String(response.headers['x-robots-tag'] || '')) } };
+      if (options.includeHtml && options.allowEmpty) return { source: { url: url.href }, internalHtml: html, internalPolicy: { nofollow: /(?:nofollow|none)/i.test(String(response.headers['x-robots-tag'] || '')), ...(options.includeImagePolicy ? { noimageindex: /(?:noimageindex|none)/i.test(String(response.headers['x-robots-tag'] || '')) } : {}) } };
       diagnostics.stage = 'extraction';
       const extracted = extractHtmlText(html, options.extractionOptions);
       const result = { status: 'success', source: { url: url.href, title: extracted.title }, content: { text: extracted.text, truncated: extracted.truncated } };

@@ -22,6 +22,7 @@ async function retrievePublicImage(input, options = {}) {
   const visited = new Set();
   for (let redirects = 0; ; redirects += 1) {
     options.signal?.throwIfAborted();
+    if (options.isAllowed && !options.isAllowed(url)) throw new WebsiteRetrievalError('source_restricted', 'The image is excluded by the retrieval policy.');
     if (visited.has(url.href)) throw new WebsiteRetrievalError('redirect_loop', 'The image redirect loop could not be followed.');
     visited.add(url.href);
     const addresses = await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, ''), options.lookup);

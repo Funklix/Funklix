@@ -9,6 +9,7 @@ let chromium;
 try { ({ chromium } = require('playwright-core')); }
 catch { ({ chromium } = require('/opt/codex/runtimes/cua/lib/node_modules/playwright-core')); }
 const profile = require('../brand-profile-setup');
+const logoFile = '.guided-brand-profile input[type=file][data-profile-key="file"]';
 const W = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const D = '33333333-3333-4333-8333-333333333333';
@@ -89,7 +90,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
       }, { data, board, selection, status, publicToken, W, D });
       if (status === 'ready') await page.waitForFunction(() => document.getElementById('home-foundation')?.getAttribute('aria-busy') !== 'true');
     }
-    async function visible(selector) { if (selector.includes('guided-brand-profile input[type=file]')) await openFullBrandProfile(page, 'Brand Assets'); if (selector.includes('input[type=file]')) await revealProfileControl(page.locator(selector)); await page.locator(selector).waitFor({ state: 'visible' }); assert(await page.locator(selector).isVisible(), selector); }
+    async function visible(selector) { if (selector.includes(logoFile)) await openFullBrandProfile(page, 'Brand Assets'); if (selector.includes('input[type=file]')) await revealProfileControl(page.locator(selector)); await page.locator(selector).waitFor({ state: 'visible' }); assert(await page.locator(selector).isVisible(), selector); }
     async function menuOpen() {
       const before = requests.length; await page.locator('#workspace-context-manage').click();
       await visible('#workspace-context-menu'); assert.equal(await page.locator('#workspace-context-menu').count(), 1);
@@ -146,7 +147,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
     // Required real sidebar-to-existing-Brand flow, using full app.js.
     for (const brandRole of ['owner', 'admin', 'editor']) {
       await context({ brandRole }); await page.locator('#brand-core-nav-btn').click();
-      await visible('.profile-page-mode .guided-brand-profile input[type=file]');
+      await visible('.profile-page-mode ' + logoFile);
       assert.equal(await page.evaluate(() => canonicalBrandDetail.brandId), B, 'Explicit navigation Brand targets regular Profile');
       assert.equal(await page.evaluate(() => state.activeView), 'brand-profile');
       assert(!(await page.locator('#brand-core-workspace').isVisible()));
@@ -154,7 +155,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
     const snapshot = await page.evaluate(() => JSON.stringify(state.brandCore));
     // Project picker shares production reconciliation helper, while the Profile remains open.
     await page.evaluate(({ W, B }) => { projectDialogController = FunklixProjectDialog.mount({ document, language: 'en', workspace: state.workspaceCatalog.value.workspaces[0], requestId: () => 'project-fixture', submit: () => { throw new Error('No project submission'); } }); projectDialogController.dialog.close(); }, { W, B });
-    const file = page.locator('.guided-brand-profile input[type=file]');
+    const file = page.locator(logoFile);
     await file.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     await visible('.profile-logo-candidate');
     failUpload = true;
@@ -188,7 +189,7 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
     assert.equal(await page.evaluate(() => BRAND_LOGO_MUTATIONS_ENABLED), false);
     const beforeLegacy = requests.length;
     await page.evaluate(() => replacePrimaryBrandLogo({ type: 'image/png', size: 10 })); assert.equal(requests.length, beforeLegacy);
-    await page.locator('#campaign-snapshot-open-profile').click(); await visible('.guided-brand-profile input[type=file]');
+    await page.locator('#campaign-snapshot-open-profile').click(); await visible(logoFile);
     await context({ board: false, selection: B2 }); await page.locator('#brand-core-nav-btn').click();
     await page.waitForFunction(B2 => canonicalBrandDetail.brand?.id === B2, B2);
     await context({ board: false, selection: null });
@@ -212,13 +213,13 @@ assert.equal(profile.resolveEntry({ ...base, catalog: { workspaces: [] } }).kind
     // Failed same-origin images use Unicode-safe initials without a page error.
     await page.evaluate(({ B }) => { const image = document.querySelector('.profile-header .profile-logo'); FunklixBrandLogo.render(image, { name: '😀 Über', logo_url: `/api/brands/${B}/logo?revision=99` }); image.querySelector('img').dispatchEvent(new Event('error')); }, { B });
     assert.equal(await page.locator('.profile-header .profile-logo').innerText(), '😀Ü');
-    await context(); await page.locator('#brand-core-nav-btn').click(); await visible('.guided-brand-profile input[type=file]');
+    await context(); await page.locator('#brand-core-nav-btn').click(); await visible(logoFile);
     for (const theme of ['light', 'dark']) for (const width of [1440, 1024, 768, 480, 375, 320, 720]) {
       await page.setViewportSize({ width, height: width === 720 ? 450 : 900 });
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
       assert(await page.locator('.profile-page-mode').evaluate(n => n.getBoundingClientRect().right <= innerWidth + 1));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await visible('.guided-brand-profile input[type=file]');
+      await visible(logoFile);
       assert(await page.locator('.guided-brand-profile button').evaluateAll(nodes => nodes.filter(n => n.getClientRects().length).every(n => n.getBoundingClientRect().height >= 44)));
       if (process.env.BW36_SCREENSHOTS && [1440, 320].includes(width)) await page.screenshot({ path: path.join(process.env.BW36_SCREENSHOTS, `${theme}-${width}.png`) });
     }
