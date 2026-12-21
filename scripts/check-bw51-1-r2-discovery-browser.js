@@ -52,8 +52,9 @@ async function run(browser) {
         assert.equal(href, 'https://tldr.example/');
         const colors = ':root{--brand-primary:rgb(52 94 214);--brand-accent:oklch(90% .14 90)}body{background:#fff;color:#212121}';
         const fonts = '@font-face{font-family:"Studio Display";src:url(/fonts/studio.woff2)}body{font-family:Inter,system-ui}h1{font-family:Lora,serif}';
-        const styles = mode === 'complete' ? colors + fonts : mode === 'partial' ? colors : '';
-        return { source: { url }, internalHtml: '<style>' + styles + '</style>' };
+        const styles = ['complete', 'limited'].includes(mode) ? colors + fonts : mode === 'partial' ? colors : '';
+        const internalResponse = mode === 'limited' ? { status: 200, limitCode: 'decompressed_too_large', stage: 'decompression' } : undefined;
+        return { source: { url }, internalHtml: '<style>' + styles + '</style>', internalResponse };
       }
     })
   });
@@ -76,6 +77,9 @@ async function run(browser) {
     await colors.getByText('No brand colors saved yet').waitFor();
     assert.equal(await colors.locator('input').count(), 0);
     assert.equal(requests, 0);
+    await page.getByRole('button', { name: 'Discover brand colors & fonts', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Discover brand colors & fonts', exact: true }).count(), 1);
+    await shot(page.locator('.smart-brand-kit'), '10-fixture-brand-kit-empty');
     await shot(colors, '01-fixture-empty-palette');
 
     await key(page, 'add-color').press('Enter');
@@ -91,6 +95,7 @@ async function run(browser) {
     hold = new Promise(resolve => { release = resolve; });
     await key(page, 'refresh-website').press('Enter');
     await status.getByText('Scanning website…').waitFor();
+    await page.getByRole('progressbar', { name: 'Scanning website…' }).waitFor();
     assert(await key(page, 'kit-cancel').evaluate(node => node === document.activeElement));
     release();
 
@@ -100,6 +105,23 @@ async function run(browser) {
     const typography = panel(page, 'typography');
     await typography.getByText('Recognized font · check availability and license').waitFor();
     await shot(typography.locator('.brand-kit-candidates'), '03-fixture-font-suggestions');
+    const swatchCandidate = candidate(page, 'colors', '#345ED6');
+    const evidence = swatchCandidate.locator('.brand-kit-source');
+    assert.equal(await evidence.getByRole('link').isVisible(), false);
+    await evidence.getByText('Website evidence', { exact: true }).press('Enter');
+    assert.equal(await evidence.getByRole('link').getAttribute('href'), 'https://tldr.example/');
+    await evidence.getByText('Website evidence', { exact: true }).press('Enter');
+    assert(await candidate(page, 'typography', 'Lora').locator('.brand-kit-type-sample').evaluate(node => getComputedStyle(node).fontFamily.includes('Kit Lora')));
+
+    mode = 'limited';
+    await key(page, 'refresh-website').click();
+    await status.getByText('Colors and fonts found. Some website styles could not be reviewed.').waitFor();
+    await swatchCandidate.waitFor();
+    assert.deepEqual(brand.brand_core, before);
+    await page.setViewportSize({ width: 820, height: 1100 });
+    await fit(page);
+    await page.setViewportSize({ width: 1440, height: 1800 });
+    await shot(page.locator('.smart-brand-kit'), '11-fixture-brand-kit-review');
 
     await candidate(page, 'colors', '#345ED6').getByRole('button', { name: 'Add color', exact: true }).press('Enter');
     await candidate(page, 'typography', 'Lora').getByRole('button', { name: 'Accept', exact: true }).click();
@@ -120,6 +142,7 @@ async function run(browser) {
     assert.equal(saved.brand_core[kit.KEY].palette[0].hex, '#345ED6');
     assert.equal(saved.brand_core[kit.KEY].fonts[0].id, 'lora');
     await shot(panel(page, 'preview'), '05-fixture-saved-brand-kit');
+    await shot(page.locator('.smart-brand-kit'), '12-fixture-brand-kit-saved');
 
     mode = 'partial';
     await key(page, 'refresh-website').click();

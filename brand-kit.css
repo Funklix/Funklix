@@ -319,3 +319,80 @@
 }
 .brand-kit-toolbar .brand-kit-status { flex: 1 1 100%; }
 .brand-kit-panel .brand-kit-field-error { color: var(--fk-color-text-danger, var(--fk-color-text-primary)); }
+
+.smart-brand-kit { container-type: inline-size; }
+.brand-kit-layout, .brand-kit-identity {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  min-width: 0;
+}
+@container (min-width: 48rem) {
+  .brand-kit-layout { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .brand-kit-layout > [data-brand-visual="references"] { grid-column: 1 / -1; }
+  .brand-kit-layout:has(.brand-kit-candidates) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brand-kit-layout:has(.brand-kit-candidates) > .brand-kit-identity { display: contents; }
+  .brand-kit-layout:has(.brand-kit-candidates) > [data-brand-visual="references"] { grid-column: auto; }
+}
+.smart-brand-kit [hidden] { display: none; }
+.brand-kit-more-candidates { display: grid; gap: .5rem; }
+.brand-kit-toolbar {
+  position: relative;
+  padding: clamp(.65rem, 2cqi, 1rem);
+  border: 1px solid var(--fk-color-border-default);
+  border-radius: 14px;
+  background: var(--fk-color-surface-secondary);
+}
+.brand-kit-toolbar progress {
+  flex: 1 1 100%;
+  width: 100%;
+  height: .3rem;
+  accent-color: var(--profile-accent);
+}
+.brand-kit-toolbar .brand-kit-status { font-size: .9rem; }
+.brand-kit-panel { padding: clamp(.75rem, 2cqi, 1.1rem); }
+.brand-kit-panel .brand-kit-palette:not(.is-editing) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25rem), 1fr));
+  gap: .42rem;
+}
+.brand-kit-palette:not(.is-editing) .brand-kit-color {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.brand-kit-color > .brand-kit-swatch { min-height: clamp(2.75rem, 6cqi, 4.25rem); }
+.brand-kit-panel .brand-kit-fonts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .5rem;
+}
+.brand-kit-fonts:empty { display: none; }
+.brand-kit-font .brand-kit-type-sample { font-size: clamp(1.25rem, 3cqi, 1.8rem); }
+.brand-kit-candidate .brand-kit-type-sample { line-height: 1.2; }
+.brand-kit-type-sample + small:empty { display: none; }
+.brand-kit-candidate-description .brand-kit-source { grid-column: 1 / -1; }
+.brand-kit-panel .brand-kit-source summary {
+  min-height: 28px;
+  color: var(--fk-color-text-secondary);
+  font-size: .875rem;
+}
+.brand-kit-panel .brand-kit-candidate {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .45rem;
+}
+.brand-kit-candidate > .brand-kit-actions > button:first-of-type {
+  border-color: var(--profile-accent);
+}
+.brand-kit-panel .brand-kit-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+}
+.brand-kit-reference .brand-kit-thumbnail { aspect-ratio: 16 / 9; }
+.brand-kit-sample {
+  align-content: center;
+  min-height: 9rem;
+  padding: clamp(.75rem, 3cqi, 1.5rem);
+}
+.brand-kit-sample .brand-kit-sample-heading { font-size: clamp(1.45rem, 3.4cqi, 2.45rem); }

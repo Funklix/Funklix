@@ -492,6 +492,8 @@ jobs:
         run: npm run check:bw50.3
       - name: Check BW-51.1 Smart Brand Kit
         run: npm run check:bw51.1
+      - name: Check BW-51.1 R3 visual resource boundaries
+        run: npm run check:bw51.1:r3
       - name: Check BW-51.1 R2 website visual discovery
         run: npm run check:bw51.1:r2
       - name: Preserve BW-51.1 R2 fixture screenshots

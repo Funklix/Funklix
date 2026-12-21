@@ -134,6 +134,7 @@ async function readBounded(response, maxBytes, maxDecompressedBytes, diagnostics
     else throw new WebsiteRetrievalError('unsupported_encoding', 'The webpage uses an unsupported response encoding.');
   } catch (error) {
     if (error instanceof WebsiteRetrievalError) throw error;
+    if (error?.code === 'ERR_BUFFER_TOO_LARGE') diagnostics.decompressedBytes = maxDecompressedBytes + 1;
     throw new WebsiteRetrievalError(error?.code === 'ERR_BUFFER_TOO_LARGE' ? 'decompressed_too_large' : 'invalid_encoding', 'The webpage could not be decoded safely.');
   }
   diagnostics.decompressedBytes = decoded.length;
@@ -216,6 +217,7 @@ async function retrieveWebsiteText(input, options = {}) {
     if (options.signal?.aborted) controller.abort(options.signal.reason);
     const visited = new Set();
     for (let redirects = 0; ; redirects += 1) {
+      controller.signal.throwIfAborted();
       Object.assign(diagnostics, {
         addressFamily: null, dnsStarted: false, dnsCompleted: false, addressSelected: false,
         socketStarted: false, socketConnected: false, tlsStarted: false, tlsCompleted: false,
@@ -228,6 +230,7 @@ async function retrieveWebsiteText(input, options = {}) {
       diagnostics.stage = 'dns_lookup';
       diagnostics.dnsStarted = true;
       const addresses = await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, ''), options.lookup, diagnostics);
+      controller.signal.throwIfAborted();
       diagnostics.stage = 'address_selection';
       diagnostics.addressSelected = true;
       diagnostics.addressFamily = addresses[0].family;

@@ -8,6 +8,8 @@ const kit = require('../brand-kit-contract');
 const MAX_CSS = 256 * 1024;
 const TOTAL_CSS = 768 * 1024;
 const MAX_DECLARATIONS = 12000;
+const MAX_NODES = 32000;
+const MAX_NESTING = 48;
 const rgb = converter('rgb');
 const generic = /^(?:inherit|initial|unset|revert(?:-layer)?|default)$/i;
 const system = /^(?:sans-serif|serif|monospace|system-ui|cursive|fantasy|math|fangsong|emoji|ui-[\w-]+|-apple-system|BlinkMacSystemFont|Segoe UI)$/i;
@@ -102,25 +104,38 @@ function collect(sources) {
   const global = new Map(), local = new Map();
   let remaining = TOTAL_CSS;
   let parsedSources = 0;
+  let visited = 0;
   let bounded = false;
   function setDefinition(map, prop, value) {
     if (!map.has(prop)) map.set(prop, value);
     else if (map.get(prop) !== value) map.set(prop, null);
   }
   for (const { css, url, kind, partial } of sources) {
-    if (remaining <= 0 || declarations.length >= MAX_DECLARATIONS) { bounded = true; break; }
+    if (remaining <= 0 || visited >= MAX_NODES || declarations.length >= MAX_DECLARATIONS) { bounded = true; break; }
     const source = css.slice(0, Math.min(remaining, MAX_CSS));
     bounded ||= source.length < css.length;
     remaining -= source.length;
     const root = parse(partial || source.length < css.length ? completeCssPrefix(source) : source);
     if (root.nodes.length) parsedSources++;
-    root.walkDecls(declaration => {
-      if (declarations.length >= MAX_DECLARATIONS) { bounded = true; return false; }
+    const frames = [{ nodes: root.nodes, index: 0 }];
+    while (frames.length) {
+      const frame = frames.at(-1);
+      const declaration = frame.nodes[frame.index++];
+      if (!declaration) { frames.pop(); continue; }
+      if (++visited > MAX_NODES || declarations.length >= MAX_DECLARATIONS) {
+        bounded = true;
+        break;
+      }
+      if (declaration.nodes?.length) {
+        if (frames.length < MAX_NESTING) frames.push({ nodes: declaration.nodes, index: 0 });
+        else bounded = true;
+      }
+      if (declaration.type !== 'decl') continue;
       const { prop, value, parent } = declaration;
-      if (value.length > 512 || !['rule', 'atrule'].includes(parent.type)) return;
-      if (parent.type === 'atrule' && parent.name.toLowerCase() !== 'font-face') return;
+      if (value.length > 512 || !['rule', 'atrule'].includes(parent.type)) continue;
+      if (parent.type === 'atrule' && parent.name.toLowerCase() !== 'font-face') continue;
       declarations.push({ prop, value, parent, url, kind });
-      if (!custom.test(prop) || parent.type !== 'rule') return;
+      if (!custom.test(prop) || parent.type !== 'rule') continue;
       if (!local.has(parent)) local.set(parent, new Map());
       setDefinition(local.get(parent), prop, value);
       if (parent.selector.split(',').some(selector => /^(?::root|html)$/i.test(selector.trim()))) {
@@ -129,7 +144,7 @@ function collect(sources) {
         while (scope.type === 'atrule' && scope.name.toLowerCase() === 'layer') scope = scope.parent;
         setDefinition(global, prop, scope === root ? value : null);
       }
-    });
+    }
   }
   return { declarations, global, local, parsedSources, bounded };
 }

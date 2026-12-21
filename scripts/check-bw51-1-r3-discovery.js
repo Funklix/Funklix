@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
 const { gzipSync, deflateSync, brotliCompressSync } = require('node:zlib');
-const { discover } = require('../api/_brand-kit-discovery');
+const { discover, parseCandidates, withReviewedEvidence } = require('../api/_brand-kit-discovery');
 const { retrieveWebsiteText } = require('../api/_website-retrieval');
 
 const site = 'https://brand.example/';
@@ -121,9 +121,37 @@ async function unavailableAndCancel() {
   await assert.rejects(g.retrieve(site, { timeoutMs: 20, visualPrefix: true }), { code: 'timeout' });
 }
 
+function candidateQualityAndFallback() {
+  const hints = parseCandidates([{ url: site, kind: 'CSS', css: `
+    :root{--color-brand-facebook:#1877f2;--color-app-accent:#8d7aff;--font-weight-normal:400;
+      --font-body:"Inter Variable",sans-serif}body{font-family:400}
+  ` }]);
+  assert.deepEqual(hints.colors.map(item => item.hex), ['#8D7AFF']);
+  assert.deepEqual(hints.fonts.map(item => item.family), ['Inter Variable']);
+  const result = { colors: [], fonts: [], sourceUrl: site, outcome: 'no_candidates' };
+  const assets = { colors: ['#CBA', '#123456'], typography: 'Inter' };
+  const entry = { classification: 'website_supported', origin: 'brand-domain-research/v1', url: site + 'style?discard=1' };
+  const record = { decision: 'accepted', classification: 'website_supported', value: structuredClone(assets),
+    evidence: [{ ...entry, excerpt: 'Accent #CBA' }, { ...entry, url: 'https://other.example/', excerpt: '#123456' },
+      { ...entry, excerpt: 'Inter' }] };
+  const core = { brandAssets: assets, _profileEvidence: { version: 'brand-enrichment/v1', fields: { brandAssets: record } } };
+  const initial = structuredClone(core);
+  const review = withReviewedEvidence(result, core);
+  assert.equal(review.outcome, 'historical_evidence');
+  assert.deepEqual(review.colors.map(color => color.hex), ['#CCBBAA']);
+  assert.equal(review.fonts[0].family, 'Inter');
+  assert.equal(review.colors[0].source.url, site + 'style');
+  assert.equal(review.colors[0].source.evidence, 'Previously reviewed website evidence');
+  assert.deepEqual(core, initial);
+  assert.deepEqual(withReviewedEvidence({ ...result, outcome: 'restricted' }, core).colors, []);
+  record.userEdited = true;
+  assert.equal(withReviewedEvidence(result, core), result);
+}
+
 (async () => {
   await prefixes();
   await encodings();
   await unavailableAndCancel();
+  candidateQualityAndFallback();
   console.log('BW-51.1 R3 transfer and decoding boundaries, partial candidates and cancellation passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

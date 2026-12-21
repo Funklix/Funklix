@@ -77,6 +77,7 @@ function createHandler(deps = {}) {
             || kit.publicLink(payload.sourceUrl) !== payload.sourceUrl) {
             throw Object.assign(new Error('Invalid discovery response'), { discoveryIssue: { category: 'service', stage: 'response_validation' } });
           }
+          payload = website.withReviewedEvidence(payload, brand.brand_core);
           if (payload.diagnostics?.warnings?.length) {
             const { pageResponse, warnings, stylesheetAttempts, stylesheetResponses } = payload.diagnostics;
             console.info('brand_kit_discovery_partial', {

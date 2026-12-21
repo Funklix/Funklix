@@ -3,6 +3,7 @@
 const dns = require('node:dns').promises;
 const { setTimeout: delay } = require('node:timers/promises');
 const kit = require('../brand-kit-contract');
+const enrichment = require('../brand-enrichment-contract');
 const { attribute, readTag, decodeEntities } = require('./_html-text-extractor');
 const { robotsPolicy } = require('./_brand-domain-research');
 const { retrieveWebsiteText, WebsiteRetrievalError, responseSize } = require('./_website-retrieval');
@@ -151,7 +152,7 @@ function prefixIssue(response, stage, resourceType, evidenceSourcesBefore) {
   return {
     stage, resourceType, category: 'resource_limit', code: response.limitCode,
     retrievalStage: response.stage, ...responseSize(response), evidenceSourcesBefore,
-    evidencePrefixRetained: true
+    prefixRetained: true
   };
 }
 
@@ -215,7 +216,7 @@ async function discover(input, deps = {}, parentSignal) {
     diagnostics.pageResponse = page.internalResponse;
     stage = 'html_parsing';
     pageStyles = htmlStyles(page.internalHtml, !!page.internalResponse?.limitCode);
-    if (page.internalResponse?.limitCode) warnings.push(prefixIssue(page.internalResponse, stage, 'html', 0));
+    if (page.internalResponse?.limitCode) warnings.push(prefixIssue(page.internalResponse, 'html_retrieval', 'html', 0));
     if (pageStyles.bounded) warnings.push({ stage, category: 'resource_limit', code: 'html_parse_budget' });
     diagnostics.inlineStyles = pageStyles.styles.length;
     diagnostics.themeColors = pageStyles.theme.length;
@@ -302,6 +303,50 @@ async function discover(input, deps = {}, parentSignal) {
             : pageStyles.scripts && !diagnostics.declarations ? 'rendering_may_be_required' : 'no_candidates';
   return { ...findings, sourceUrl: pageUrl, outcome, diagnostics };
 }
+const REVIEWED_EVIDENCE = 'Previously reviewed website evidence';
+
+function withReviewedEvidence(result, core) {
+  const wantsColors = !result.colors.length;
+  const wantsFonts = !result.fonts.some(font => font.status !== 'system');
+  if ((!wantsColors && !wantsFonts) || result.outcome === 'restricted' || result.outcome === 'timeout') return result;
+  const ledger = core?.[enrichment.KEY];
+  if (ledger?.version !== enrichment.VERSION) return result;
+  const record = enrichment.acceptedRecord(ledger.fields?.brandAssets);
+  if (record?.classification !== 'website_supported' || record.userEdited || !Array.isArray(record.evidence)) return result;
+
+  const sameSite = url => new URL(url).hostname.replace(/^www\./, '');
+  const host = sameSite(result.sourceUrl);
+  const claims = record.evidence.slice(0, 10).flatMap(entry => {
+    const link = kit.publicLink(entry?.url);
+    if (!link || sameSite(link) !== host || entry.origin !== 'brand-domain-research/v1' || entry.classification !== 'website_supported'
+      || typeof entry.excerpt !== 'string' || entry.excerpt.length > 300) return [];
+    return [{ excerpt: entry.excerpt, source: { url: evidenceUrl(link), evidence: REVIEWED_EVIDENCE } }];
+  });
+  const retainedColors = record.value?.colors;
+  const currentColors = core.brandAssets?.colors;
+  const colors = [];
+  if (wantsColors && Array.isArray(retainedColors) && Array.isArray(currentColors)) {
+    const saved = new Set(currentColors.slice(0, 100).map(kit.hex));
+    for (const claim of claims) {
+      for (const token of claim.excerpt.match(/#[\da-f]{3}(?:[\da-f]{3})?\b/gi) || []) {
+        const hex = kit.hex(token);
+        if (!saved.has(hex) || !retainedColors.slice(0, 100).some(value => kit.hex(value) === hex)
+          || colors.some(candidate => candidate.hex === hex)) continue;
+        colors.push({ hex, role: 'additional', source: claim.source, score: 1 });
+        if (colors.length === 10) break;
+      }
+      if (colors.length === 10) break;
+    }
+  }
+  const typography = record.value?.typography;
+  const font = typeof typography === 'string' && typography === core.brandAssets?.typography && kit.fontMatch(typography.trim());
+  const claim = wantsFonts && font && claims.find(({ excerpt }) => excerpt.trim().toLowerCase() === typography.trim().toLowerCase());
+  if (!colors.length && !claim) return result;
+  return { ...result, outcome: 'historical_evidence',
+    colors: colors.length ? colors : result.colors,
+    fonts: claim ? [{ family: font.name, fontId: font.id, status: 'supported', role: 'body', source: claim.source, score: 1 }] : result.fonts };
+}
+
 async function reference(input, type, deps = {}, signal) {
   const url = safeUrl(input);
   const lookup = deps.lookup || publicLookup;
@@ -332,4 +377,4 @@ async function reference(input, type, deps = {}, signal) {
   } catch { signal?.throwIfAborted(); }
   return { url: url.href, title, thumbnail };
 }
-module.exports = { discover, reference, parseCandidates, htmlStyles, safeUrl, discoveryIssue };
+module.exports = { discover, withReviewedEvidence, reference, parseCandidates, htmlStyles, safeUrl, discoveryIssue };

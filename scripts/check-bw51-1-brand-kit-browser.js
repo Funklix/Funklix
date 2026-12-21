@@ -131,8 +131,8 @@ async function run(browser) {
     await shot(page, '04-eyedropper-fallback', panel(page, 'colors').getByText('Use the color picker or enter a HEX value.'));
 
     await key(page, 'edit-fonts').click();
-    await panel(page, 'typography').locator('summary').click();
-    await shot(page, '05-type-library', panel(page, 'typography').locator('details'));
+    await panel(page, 'typography').getByText('Browse font library', { exact: true }).click();
+    await shot(page, '05-type-library', panel(page, 'typography').locator('[data-disclosure="brand-kit-font-library"]'));
     await key(page, 'refresh-website').click();
     await panel(page, 'typography').getByText('Website font unavailable').waitFor();
     await panel(page, 'typography').locator('.brand-kit-candidate').filter({ hasText: 'Lora' })
@@ -211,7 +211,7 @@ async function run(browser) {
     await page.setViewportSize({ width: 320, height: 900 });
     await fit(page);
     assert(await panel(page, 'colors').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-    await page.getByRole('button', { name: 'Von Website aktualisieren' }).waitFor();
+    await page.getByRole('button', { name: 'Markenfarben und Schriften entdecken' }).waitFor();
     await shot(page, '13-german-mobile', panel(page, 'preview'));
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.evaluate(() => {
