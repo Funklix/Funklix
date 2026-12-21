@@ -72,6 +72,27 @@ function firstFamily(value) {
   return /^[\p{L}\p{N}-][\p{L}\p{N} ._-]{0,79}$/u.test(family) && !generic.test(family) ? family : null;
 }
 
+// A clipped declaration can still look valid (for example #abc from #abcdef).
+// Retain only boundaries outside strings, comments and component values.
+function completeCssPrefix(css) {
+  let quote = '', depth = 0, end = 0;
+  for (let i = 0; i < css.length; i++) {
+    const char = css[i];
+    if (char === '\\') { i++; continue; }
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      if (close < 0) break;
+      i = close + 1;
+    } else if (char === '(' || char === '[') depth++;
+    else if (char === ')' || char === ']') depth = Math.max(0, depth - 1);
+    else if (!depth && (char === ';' || char === '}')) end = i + 1;
+  }
+  return css.slice(0, end);
+}
+
 function collect(sources) {
   const declarations = [];
   const global = new Map(), local = new Map();
@@ -82,12 +103,12 @@ function collect(sources) {
     if (!map.has(prop)) map.set(prop, value);
     else if (map.get(prop) !== value) map.set(prop, null);
   }
-  for (const { css, url, kind } of sources) {
+  for (const { css, url, kind, partial } of sources) {
     if (remaining <= 0 || declarations.length >= MAX_DECLARATIONS) { bounded = true; break; }
     const source = css.slice(0, Math.min(remaining, MAX_CSS));
     bounded ||= source.length < css.length;
     remaining -= source.length;
-    const root = parse(source);
+    const root = parse(partial || source.length < css.length ? completeCssPrefix(source) : source);
     if (root.nodes.length) parsedSources++;
     root.walkDecls(declaration => {
       if (declarations.length >= MAX_DECLARATIONS) { bounded = true; return false; }
@@ -190,4 +211,4 @@ function parseCandidates(sources, theme = [], diagnostics) {
   return { colors: top(rankedColors), fonts: top(rankedFonts) };
 }
 
-module.exports = { parseCandidates, MAX_CSS, TOTAL_CSS };
+module.exports = { parseCandidates, MAX_CSS, TOTAL_CSS, completeCssPrefix };

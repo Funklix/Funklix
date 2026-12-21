@@ -1,0 +1,36 @@
+name: TLDR Brand Kit public probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+  push:
+    branches: [codex/bw51-1-r3-real-world-discovery]
+
+permissions:
+  contents: read
+
+jobs:
+  public-probe:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/bw51-1-r3-real-world-discovery') ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'tldr-live-probe' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/bw51-1-r3-real-world-discovery') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[tldr-live]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e1a9a1f46bcba5220602ac3c3cd30ac30a6c16e
+          path: probe-baseline
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-package-lock
+      - name: Reproduce against the R2 scanner limits
+        run: NODE_PATH="$PWD/node_modules" node scripts/probe-bw51-1-r3-discovery.js probe-baseline
+      - name: Run R3 against the public site
+        run: node scripts/probe-bw51-1-r3-discovery.js

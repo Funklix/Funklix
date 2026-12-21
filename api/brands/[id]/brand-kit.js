@@ -78,7 +78,11 @@ function createHandler(deps = {}) {
             throw Object.assign(new Error('Invalid discovery response'), { discoveryIssue: { category: 'service', stage: 'response_validation' } });
           }
           if (payload.diagnostics?.warnings?.length) {
-            console.info('brand_kit_discovery_partial', { requestId, outcome: payload.outcome, warnings: payload.diagnostics.warnings });
+            const { pageResponse, warnings, stylesheetAttempts, stylesheetResponses } = payload.diagnostics;
+            console.info('brand_kit_discovery_partial', {
+              requestId, outcome: payload.outcome, pageResponse, warnings, stylesheetAttempts, stylesheetResponses,
+              colorCandidatesRetained: payload.colors.length, fontCandidatesRetained: payload.fonts.length
+            });
           }
         } catch (error) {
           const issue = error.discoveryIssue || website.discoveryIssue(error, 'response_validation', signal);
