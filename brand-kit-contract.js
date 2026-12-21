@@ -53,6 +53,17 @@
     return value === null || (keys(value, ['url', 'evidence']) && publicLink(value.url) === value.url
       && text(value.evidence, 100) && !!value.evidence);
   }
+  function discoveryColor(item) {
+    return !!(item && hex(item.hex) === item.hex && typeof item.hex === 'string'
+      && COLOR_ROLES.includes(item.role) && item.source && source(item.source)
+      && (item.hexWithAlpha === undefined || /^#[\dA-F]{8}$/.test(item.hexWithAlpha)
+        && item.hexWithAlpha.startsWith(item.hex)));
+  }
+  function discoveryFont(item) {
+    return !!(item && text(item.family, 80) && item.family.trim() && FONT_ROLES.includes(item.role)
+      && ['supported', 'recognized', 'unavailable', 'system'].includes(item.status)
+      && (item.status === 'supported') === !!fontMatch(item.family) && item.source && source(item.source));
+  }
   function valid(value) {
     return !!(keys(value, ['version', 'palette', 'fonts', 'references']) && value.version === VERSION
       && Array.isArray(value.palette) && value.palette.length <= MAX_COLORS
@@ -95,5 +106,6 @@
     };
   }
   return Object.freeze({ KEY, VERSION, UUID, MAX_COLORS, MAX_REFERENCES, MAX_IMAGE_BYTES,
-    COLOR_ROLES, FONT_ROLES, CATEGORIES, FONTS, font, fontMatch, empty, hex, publicLink, valid, contrast, project });
+    COLOR_ROLES, FONT_ROLES, CATEGORIES, FONTS, font, fontMatch, empty, hex, publicLink, valid, contrast, project,
+    discoveryColor, discoveryFont });
 });

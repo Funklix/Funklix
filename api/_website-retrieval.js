@@ -140,6 +140,7 @@ async function retrieveWebsiteText(input, options = {}) {
   options.signal?.addEventListener('abort', cancel, { once: true });
   try {
     let url = validateWebsiteUrl(input);
+    let allowedOrigin = options.allowedOrigin;
     if (options.signal?.aborted) controller.abort(options.signal.reason);
     const visited = new Set();
     for (let redirects = 0; ; redirects += 1) {
@@ -148,7 +149,7 @@ async function retrieveWebsiteText(input, options = {}) {
         socketStarted: false, socketConnected: false, tlsStarted: false, tlsCompleted: false,
         headersReceived: false, boundedBytesReceived: 0
       });
-      if (options.allowedOrigin && url.origin !== options.allowedOrigin) throw new WebsiteRetrievalError('out_of_scope', 'The source redirects outside the research site.');
+      if (allowedOrigin && url.origin !== allowedOrigin) throw new WebsiteRetrievalError('out_of_scope', 'The source redirects outside the research site.');
       if (options.isAllowed && !options.isAllowed(url)) throw new WebsiteRetrievalError('source_restricted', 'The source is excluded by the retrieval policy.');
       if (visited.has(url.href)) throw new WebsiteRetrievalError('redirect_loop', 'The webpage redirect loop could not be followed.');
       visited.add(url.href);
@@ -163,22 +164,26 @@ async function retrieveWebsiteText(input, options = {}) {
       const status = Number(response.statusCode || 0);
       if ([301, 302, 303, 307, 308].includes(status)) {
         response.destroy();
+        diagnostics.stage = 'redirect';
         if (redirects >= (options.maxRedirects ?? MAX_REDIRECTS)) throw new WebsiteRetrievalError('too_many_redirects', 'The webpage has too many redirects.');
         const location = Array.isArray(response.headers.location) ? response.headers.location[0] : response.headers.location;
         if (!location) throw new WebsiteRetrievalError('invalid_redirect', 'The webpage returned an invalid redirect.');
         try { url = validateWebsiteUrl(new URL(location, url).href); } catch (error) { throw safeError(error); }
         diagnostics.redirectCount = redirects + 1;
+        if (options.beforeRedirect && await options.beforeRedirect(url) === true) allowedOrigin = url.origin;
         continue;
       }
       if (status < 200 || status >= 300) { response.destroy(); const error = new WebsiteRetrievalError('http_error', 'The webpage did not return a successful response.'); error.httpStatus = status; throw error; }
       const type = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      diagnostics.stage = 'content_type';
       const types = options.documentType === 'stylesheet' ? ['text/css'] : options.documentType === 'robots' ? ['text/plain'] : options.documentType === 'sitemap' ? ['application/xml', 'text/xml', 'application/xhtml+xml'] : ['text/html', 'application/xhtml+xml'];
       if (!types.includes(type)) { response.destroy(); throw new WebsiteRetrievalError('unsupported_content_type', 'Only HTML webpages are supported.'); }
       const html = await readBounded(response, options.maxResponseBytes ?? MAX_RESPONSE_BYTES, options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES, diagnostics);
-      if (options.documentType) return { source: { url: url.href }, internalDocument: html };
+      const metadata = options.includeResponseMetadata ? { internalResponse: { status, contentType: type, redirects: diagnostics.redirectCount } } : {};
+      if (options.documentType) return { source: { url: url.href }, internalDocument: html, ...metadata };
       // Analysis needs navigation even on a script-only/empty page. The public
       // specific-page extractor retains its original empty-content behavior.
-      if (options.includeHtml && options.allowEmpty) return { source: { url: url.href }, internalHtml: html, internalPolicy: { nofollow: /(?:nofollow|none)/i.test(String(response.headers['x-robots-tag'] || '')), ...(options.includeImagePolicy ? { noimageindex: /(?:noimageindex|none)/i.test(String(response.headers['x-robots-tag'] || '')) } : {}) } };
+      if (options.includeHtml && options.allowEmpty) return { source: { url: url.href }, internalHtml: html, ...metadata, internalPolicy: { nofollow: /(?:nofollow|none)/i.test(String(response.headers['x-robots-tag'] || '')), ...(options.includeImagePolicy ? { noimageindex: /(?:noimageindex|none)/i.test(String(response.headers['x-robots-tag'] || '')) } : {}) } };
       diagnostics.stage = 'extraction';
       const extracted = extractHtmlText(html, options.extractionOptions);
       const result = { status: 'success', source: { url: url.href, title: extracted.title }, content: { text: extracted.text, truncated: extracted.truncated } };

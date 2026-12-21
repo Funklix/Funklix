@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const kit = require('../../../brand-kit-contract');
 const { getSessionUser } = require('../../_auth-session');
 const { authorize } = require('../../enrich-brand-profile');
@@ -66,7 +67,25 @@ function createHandler(deps = {}) {
       if (body.action === 'discover') {
         const url = brand.brand_core?.brandAssets?.domain || brand.brand_core?.website || brand.domain;
         if (!url) throw media.error('WEBSITE_REQUIRED', 422);
-        payload = await (deps.discover || website.discover)(url, deps.website, signal);
+        const requestId = randomUUID();
+        res.setHeader('X-Brand-Kit-Discovery-Id', requestId);
+        try {
+          payload = await (deps.discover || website.discover)(url, deps.website, signal);
+          if (!Array.isArray(payload?.colors) || !Array.isArray(payload?.fonts)
+            || payload.colors.length > 10 || payload.fonts.length > 10
+            || !payload.colors.every(kit.discoveryColor) || !payload.fonts.every(kit.discoveryFont)
+            || kit.publicLink(payload.sourceUrl) !== payload.sourceUrl) {
+            throw Object.assign(new Error('Invalid discovery response'), { discoveryIssue: { category: 'service', stage: 'response_validation' } });
+          }
+          if (payload.diagnostics?.warnings?.length) {
+            console.info('brand_kit_discovery_partial', { requestId, outcome: payload.outcome, warnings: payload.diagnostics.warnings });
+          }
+        } catch (error) {
+          const issue = error.discoveryIssue || website.discoveryIssue(error, 'response_validation', signal);
+          console.info('brand_kit_discovery_failed', { requestId, ...issue });
+          return res.status(issue.category === 'service' ? 503 : issue.category === 'timeout' ? 504 : 422)
+            .json({ code: 'WEBSITE_DISCOVERY_FAILED', issue, requestId });
+        }
       } else if (body.action === 'reference') {
         if (!['image', 'page'].includes(body.type)) throw media.error('INVALID_INPUT', 422);
         payload = await (deps.reference || website.reference)(body.url, body.type, deps.website, signal);
@@ -87,8 +106,9 @@ function createHandler(deps = {}) {
         ['TENDRA_WRITE_MAINTENANCE', 503]
       ]);
       if (safe.has(error.code)) return res.status(safe.get(error.code)).json({ code: error.code });
-      if (req.body?.action === 'discover' && (error.httpStatus || typeof error.code === 'string' && /^[a-z_]+$/.test(error.code)
-        || signal.aborted)) return res.status(422).json({ code: 'WEBSITE_STYLES_UNAVAILABLE' });
+      if (req.body?.action === 'discover' && signal.aborted) {
+        return res.status(504).json({ code: 'WEBSITE_DISCOVERY_FAILED', issue: { category: 'timeout', stage: 'response_validation' } });
+      }
       return res.status(503).json({ code: 'BRAND_KIT_UNAVAILABLE' });
     } finally {
       req.off?.('aborted', cancel);

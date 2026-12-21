@@ -8,15 +8,36 @@
     illustration: 'Illustration', mood: 'Mood', overall: 'Overall style'
   };
 
+  const discoveryErrors = {
+    invalid_url: 'Save a public HTTPS website in Brand Profile.',
+    network: 'Could not reach the website. Check the saved address and try again.',
+    timeout: 'The website took too long to respond. Try again.',
+    restricted: 'Access to public website styles is restricted. Add colors or fonts manually.',
+    redirect_rejected: 'The website redirects outside the allowed site. Save its final public address and try again.',
+    unsupported_content_type: 'The saved address did not return a webpage. Check the address in Brand Profile.',
+    resource_limit: 'The website is too large to scan. Try a smaller public page.',
+    service: 'Website discovery is temporarily unavailable. Try again.'
+  };
+
   function create({ doc, state, current, generation, workspaceId, fetchImpl, t, requestId, save }) {
     let host, operation, status, statusNode, preview, formUrl = '', formType = 'page', pendingFile, candidates;
     let libraryOpen = false, libraryRole = 'heading', editingPalette = false, editingFonts = false, referenceForm = '';
+    let showPaletteErrors = false;
     const openReferences = new Set();
     const thumbnails = new Map();
     const sectionStatuses = new Map();
     const editable = () => current() && !state.readOnly && !state.pending && !operation && !state.returning && !state.syncRequired;
     const data = () => state.core[kit.KEY] || kit.empty();
     const confirmed = () => state.brand.brand_core?.[kit.KEY];
+    function savedWebsite() {
+      const core = state.brand.brand_core;
+      const link = kit.publicLink(core?.brandAssets?.domain || core?.website || state.brand.domain);
+      if (!link) return null;
+      const url = new URL(link);
+      url.search = '';
+      url.hash = '';
+      return url.href;
+    }
     const dirty = () => state.dirty && !root.BrandWriteContract.equal(data(), confirmed() || kit.empty());
     function node(tag, parent, value = '') {
       const element = doc.createElement(tag);
@@ -68,6 +89,7 @@
     function change(next, rerender = true, focusKey) {
       if (!editable()) return;
       state.core[kit.KEY] = next;
+      if (showPaletteErrors && next.palette.every(color => kit.hex(color.hex))) showPaletteErrors = false;
       if (rerender) draw(focusKey); else updatePreview();
     }
     function itemChange(key, index, value, rerender, focusKey) {
@@ -116,7 +138,9 @@
             PERMISSION_DENIED: 'You do not have permission to change this Brand.',
             AUTHENTICATION_REQUIRED: 'Your session expired. Sign in again. Your inputs are retained.'
           };
-          feedback(messages[payload?.code] || 'Brand Kit request failed. Your inputs are retained. Try again.');
+          feedback(payload?.code === 'WEBSITE_DISCOVERY_FAILED'
+            ? discoveryErrors[payload.issue?.category] || discoveryErrors.service
+            : messages[payload?.code] || 'Brand Kit request failed. Your inputs are retained. Try again.');
           return;
         }
         operation = null;
@@ -133,13 +157,31 @@
       }
     }
     function websiteRequest() {
+      if (!editable()) return;
+      candidates = null;
       void request('discover', {}, payload => {
-        const colors = Array.isArray(payload.colors) ? payload.colors.slice(0, 10).filter(item =>
-          item && kit.valid({ ...kit.empty(), palette: [{ hex: item.hex, role: item.role, label: '', source: item.source }] })) : [];
-        const fonts = Array.isArray(payload.fonts) ? payload.fonts.slice(0, 10).filter(item =>
-          typeof item?.family === 'string' && item.family.length > 0 && item.family.length <= 80 && kit.FONT_ROLES.includes(item.role)) : [];
+        const colors = Array.isArray(payload.colors) ? payload.colors.slice(0, 10).filter(kit.discoveryColor) : [];
+        const fonts = Array.isArray(payload.fonts) ? payload.fonts.slice(0, 10).filter(kit.discoveryFont) : [];
+        const rejected = colors.length < (payload.colors?.length || 0) || fonts.length < (payload.fonts?.length || 0);
+        const details = {
+          restricted: discoveryErrors.restricted,
+          timeout: discoveryErrors.timeout,
+          styles_unavailable: 'Public styles could not be loaded. Try again.',
+          rendering_may_be_required: 'This website may load styles after the page opens. Add colors or fonts manually.'
+        };
         candidates = { revision: state.brand.revision, colors, fonts, sourceUrl: kit.publicLink(payload.sourceUrl) };
-        feedback(colors.length || fonts.length ? 'New suggestions found' : 'No usable website styling was found. You can still add colors and fonts manually.');
+        if (!payload.outcome && (colors.length || fonts.length)) {
+          feedback('New suggestions found');
+          return;
+        }
+        const hasFonts = fonts.some(font => font.status !== 'system');
+        if (colors.length && hasFonts) feedback(payload.diagnostics?.warnings?.length || rejected
+          ? 'Colors and fonts found. Some website styles could not be reviewed.'
+          : 'Colors and fonts found. Review the suggestions below.');
+        else if (colors.length) feedback('Colors found. No website fonts could be identified.');
+        else if (hasFonts) feedback('Fonts found. No usable website colors were found.');
+        else feedback(rejected ? discoveryErrors.service : details[payload.outcome]
+          || 'No usable website styling was found. You can still add colors and fonts manually.');
       }, 'refresh-website');
     }
     function evidence(parent, source) {
@@ -170,8 +212,9 @@
           const color = { hex: item.hex, label: '', role: item.role, source: item.source };
           const swatch = node('span', description);
           swatch.className = 'brand-kit-swatch';
-          swatch.style.backgroundColor = color.hex;
-          node('strong', description, color.hex + ' · ' + t(labels[color.role]));
+          swatch.style.backgroundColor = item.hexWithAlpha || color.hex;
+          node('strong', description, (item.hexWithAlpha || color.hex) + ' · ' + t(labels[color.role]));
+          if (item.hexWithAlpha) node('span', description, t('Translucent website color. Added as solid HEX.')).className = 'brand-kit-caption';
           const matches = entry => kit.hex(entry.hex) === color.hex;
           const already = data().palette.some(matches);
           candidateState(description, confirmed()?.palette?.some(matches), already);
@@ -207,7 +250,9 @@
         } else {
           const match = kit.fontMatch(item.family);
           node('strong', description, item.family + ' · ' + t(labels[item.role]));
-          node('span', description, t(match ? 'Exact supported font' : item.status === 'recognized' ? 'Recognized font · check availability and license' : 'Website font unavailable'));
+          const fontStatus = { supported: 'Exact supported font', recognized: 'Recognized font · check availability and license',
+            system: 'System fallback', unavailable: 'Website font unavailable' };
+          node('span', description, t(fontStatus[item.status]));
           const matchesRole = font => font.role === item.role && font.id === match?.id;
           candidateState(description, confirmed()?.fonts?.some(matchesRole), data().fonts.some(matchesRole));
           evidence(description, item.source);
@@ -241,7 +286,7 @@
     function renderPalette() {
       const panel = section('colors', 'Brand colors');
       const palette = data().palette;
-      if (!palette.length) node('p', panel, t('No palette colors yet.'));
+      if (!palette.length) node('p', panel, t('No brand colors saved yet'));
       const grid = node('div', panel);
       grid.className = 'brand-kit-palette';
       palette.forEach((color, index) => {
@@ -259,23 +304,34 @@
           node('span', card, (color.label ? t(labels[color.role]) + ' · ' : '') + color.hex).className = 'brand-kit-caption';
           return;
         }
+        let touched = false;
         const hexField = field(card, 'HEX color', color.hex, value => {
+          touched = true;
           const normalized = kit.hex(value);
-          hexField.setAttribute('aria-invalid', String(!normalized));
+          validateHex(true);
           swatch.style.backgroundColor = normalized || '';
           if (normalized) picker.value = normalized;
           update({ hex: value });
         }, { max: 7, key: 'color-hex-' + index });
         hexField.parentElement.className = 'brand-kit-hex-field';
-        hexField.setAttribute('aria-invalid', String(!kit.hex(color.hex)));
+        const error = node('span', hexField.parentElement, t('Enter a three- or six-digit HEX color.'));
+        error.id = 'brand-kit-hex-error-' + index;
+        error.className = 'brand-kit-caption brand-kit-field-error';
+        hexField.setAttribute('aria-describedby', error.id);
+        function validateHex(showError) {
+          error.hidden = !showError || !!kit.hex(hexField.value);
+          hexField.setAttribute('aria-invalid', String(!error.hidden));
+        }
+        validateHex(!!color.hex || showPaletteErrors);
         hexField.addEventListener('blur', () => {
           const normalized = kit.hex(hexField.value);
           if (normalized) { hexField.value = normalized; update({ hex: normalized }); }
+          else if (touched) validateHex(true);
         });
         const picker = field(card, 'Color picker', kit.hex(color.hex) || '#000000', value => {
           const normalized = kit.hex(value);
           hexField.value = normalized;
-          hexField.setAttribute('aria-invalid', 'false');
+          validateHex(true);
           swatch.style.backgroundColor = normalized;
           update({ hex: normalized });
         }, { type: 'color', key: 'color-picker-' + index });
@@ -321,8 +377,10 @@
           editingPalette = !editingPalette;
           draw('edit-palette');
         }, 'edit-palette');
+        if (!palette.length && savedWebsite()) button(actions, 'Discover from website', websiteRequest, 'discover-empty-palette');
         button(actions, 'Add color', () => {
           editingPalette = true;
+          showPaletteErrors = false;
           change({ ...data(), palette: [...palette, { hex: '', label: '', role: 'additional', source: null }] },
             true, 'color-hex-' + palette.length);
         }, 'add-color').disabled = palette.length >= kit.MAX_COLORS;
@@ -341,7 +399,7 @@
               .disabled = palette.length >= kit.MAX_COLORS;
           }
         }
-        if (editingPalette && typeof root.EyeDropper !== 'function') node('p', panel, t('Use the color picker or enter a HEX value.')).className = 'brand-kit-caption';
+        if (palette.length && editingPalette && typeof root.EyeDropper !== 'function') node('p', panel, t('Use the color picker or enter a HEX value.')).className = 'brand-kit-caption';
         candidatesFor(panel, 'colors');
       }
     }
@@ -621,7 +679,15 @@
       body.className = 'brand-kit-sample-body';
       const contrast = node('p', panel);
       contrast.className = 'brand-kit-caption';
-      const saveButton = state.readOnly ? null : button(panel, 'Review and save Brand Kit', () => { void save(); }, 'save-brand-kit', true);
+      const saveButton = state.readOnly ? null : button(panel, 'Review and save Brand Kit', () => {
+        const invalid = data().palette.findIndex(color => !kit.hex(color.hex));
+        if (invalid >= 0) {
+          editingPalette = true;
+          showPaletteErrors = true;
+          draw('color-hex-' + invalid);
+        }
+        void save();
+      }, 'save-brand-kit', true);
       preview = { card, badge, display, heading, body, contrast, save: saveButton };
       updatePreview();
     }
@@ -631,19 +697,23 @@
       sectionStatuses.clear();
       if (candidates && candidates.revision !== state.brand.revision) {
         candidates = null;
-        if (status === 'New suggestions found') status = '';
+        status = '';
       }
       if (!state.readOnly) {
         const toolbar = node('div', host);
         toolbar.className = 'brand-kit-toolbar';
-        button(toolbar, 'Refresh from website', websiteRequest, 'refresh-website');
+        const website = savedWebsite();
+        const description = node('div', toolbar);
+        description.className = 'brand-kit-website';
+        if (website) {
+          node('strong', description, website);
+          node('p', description, t('Search the saved website for colors and typography.')).className = 'brand-kit-caption';
+        } else node('p', description, t('Save a website in Brand Profile to discover its styling.')).className = 'brand-kit-caption';
+        button(toolbar, 'Refresh from website', websiteRequest, 'refresh-website').disabled = !website;
         statusNode = node('p', toolbar, t(status || ''));
         statusNode.className = 'brand-kit-status';
         statusNode.setAttribute('role', 'status');
-        if (status === 'No usable website styling was found. You can still add colors and fonts manually.'
-          || status === 'Website styling is unavailable. You can still add colors and fonts manually.') {
-          node('p', toolbar, t('Some sites load styles with JavaScript or restrict access to their style files.')).className = 'brand-kit-caption';
-        }
+
       }
       renderPalette();
       renderTypography();
@@ -664,7 +734,7 @@
       attach(element) { host = element; draw(); },
       discover() { websiteRequest(); },
       invalidate() { operation?.abort(); operation = null; thumbnails.clear(); host = null; pendingFile = null; },
-      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; openReferences.clear(); thumbnails.clear(); }
+      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; showPaletteErrors = false; openReferences.clear(); thumbnails.clear(); }
     };
   }
   root.FunklixBrandKit = { create };

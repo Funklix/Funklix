@@ -492,6 +492,15 @@ jobs:
         run: npm run check:bw50.3
       - name: Check BW-51.1 Smart Brand Kit
         run: npm run check:bw51.1
+      - name: Check BW-51.1 R2 website visual discovery
+        run: npm run check:bw51.1:r2
+      - name: Preserve BW-51.1 R2 fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw51-1-r2-discovery-postgres-${{ matrix.postgres }}
+          path: work/bw51-1-r2/screenshots/
+          if-no-files-found: ignore
       - name: Preserve BW-51.1 fixture screenshots
         if: always()
         uses: actions/upload-artifact@v4
