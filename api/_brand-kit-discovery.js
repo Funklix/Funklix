@@ -5,12 +5,14 @@ const { setTimeout: delay } = require('node:timers/promises');
 const kit = require('../brand-kit-contract');
 const { attribute, readTag, decodeEntities } = require('./_html-text-extractor');
 const { robotsPolicy } = require('./_brand-domain-research');
-const { retrieveWebsiteText } = require('./_website-retrieval');
+const { retrieveWebsiteText, WebsiteRetrievalError } = require('./_website-retrieval');
 const { retrievePublicImage } = require('./_website-image-retrieval');
-const { validateWebsiteUrl, isPublicAddress, resolvePublicAddresses } = require('./_website-url-policy');
+const { validateWebsiteUrl, isPublicAddress, resolvePublicAddresses, WebsitePolicyError } = require('./_website-url-policy');
+const { parseCandidates, MAX_CSS, TOTAL_CSS } = require('./_brand-kit-css');
 
-const MAX_CSS = 128 * 1024;
-const TOTAL_CSS = 384 * 1024;
+const MAX_STYLESHEETS = 6;
+const MAX_EXTERNAL = 2;
+const DISCOVERY_MS = 10500;
 const MAX_DOCUMENT = 256 * 1024;
 const bounded = { timeoutMs: 4800, maxRedirects: 3, maxResponseBytes: MAX_DOCUMENT, maxDecompressedBytes: MAX_DOCUMENT };
 const evidenceUrl = value => {
@@ -29,7 +31,7 @@ async function publicLookup(host, options) {
   try {
     addresses = await Promise.race([
       dns.lookup(host, options),
-      delay(2500, null, { signal: controller.signal }).then(() => { throw new Error('Public DNS lookup timed out'); })
+      delay(2500, null, { signal: controller.signal }).then(() => { throw Object.assign(new Error('Public DNS lookup timed out'), { code: 'ETIMEDOUT' }); })
     ]);
   } finally { controller.abort(); }
   // Exclude non-global and transition IPv6 ranges in addition to the shared policy.
@@ -39,10 +41,11 @@ async function publicLookup(host, options) {
   }
   return addresses;
 }
-async function permitted(url, deps, signal) {
+async function permitted(url, deps, signal, discovery = false) {
   const retrieve = deps.retrieve || retrieveWebsiteText;
   const lookup = deps.lookup || publicLookup;
   const options = { ...bounded, allowedOrigin: url.origin, lookup, signal };
+  if (discovery) options.isAllowed = target => !!kit.publicLink(target.href);
   let policy;
   try {
     const { internalDocument } = await retrieve(url.origin + '/robots.txt', { ...options, documentType: 'robots' });
@@ -53,13 +56,13 @@ async function permitted(url, deps, signal) {
   }
   // One resource per origin when a site requests a longer crawl delay.
   const allowed = value => value.origin === url.origin && !!kit.publicLink(value.href) && policy.allowed(value);
-  if (!allowed(url)) throw Object.assign(new Error('robots_disallowed'), { code: 'robots_disallowed' });
+  if (!discovery && !allowed(url)) throw Object.assign(new Error('robots_disallowed'), { code: 'robots_disallowed' });
   return { ...options, isAllowed: allowed, delay: policy.delay };
 }
 function htmlStyles(html) {
   const styles = [], links = [], theme = [];
   const lower = html.toLowerCase();
-  let title = '', thumbnail = '', restricted = false;
+  let title = '', thumbnail = '', restricted = false, scripts = false, base = '';
   for (let cursor = 0, count = 0; cursor < html.length && count < 7000; count++) {
     const start = html.indexOf('<', cursor);
     if (start < 0) break;
@@ -71,6 +74,7 @@ function htmlStyles(html) {
     const tag = readTag(html, start);
     cursor = tag.end;
     const name = tag.raw.match(/^\s*([\w-]+)/)?.[1]?.toLowerCase();
+    if (name === 'script') scripts = true;
     if (['script', 'style', 'title', 'template', 'noscript'].includes(name)) {
       const end = lower.indexOf('</' + name, cursor);
       const content = html.slice(cursor, end < 0 ? html.length : end);
@@ -81,8 +85,15 @@ function htmlStyles(html) {
     if (!name) continue;
     const inline = attribute(tag.raw, 'style');
     if (inline && styles.length < 40) styles.push(`${name} { ${inline.slice(0, 2000)} }`);
-    if (name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/i.test(attribute(tag.raw, 'rel')) && links.length < 12) {
-      links.push(attribute(tag.raw, 'href'));
+    if (name === 'base' && !base) base = attribute(tag.raw, 'href');
+    if (name === 'link' && links.length < 48) {
+      const rel = attribute(tag.raw, 'rel').toLowerCase().split(/\s+/);
+      const preload = rel.includes('preload') && attribute(tag.raw, 'as').toLowerCase() === 'style';
+      const stylesheet = rel.includes('stylesheet') && !rel.includes('alternate');
+      const media = attribute(tag.raw, 'media').toLowerCase();
+      if ((stylesheet || preload) && !/^print(?:\s|$)/.test(media)) {
+        links.push({ href: attribute(tag.raw, 'href'), preload: !stylesheet, media });
+      }
     }
     if (name !== 'meta') continue;
     const key = (attribute(tag.raw, 'property') || attribute(tag.raw, 'name')).toLowerCase();
@@ -92,103 +103,161 @@ function htmlStyles(html) {
     if (['og:image', 'og:image:secure_url', 'twitter:image'].includes(key) && !thumbnail) thumbnail = content;
     if (['robots','funklix-website-text'].includes(key) && /(?:^|[\s,])(?:none|noimageindex)(?:$|[\s,])/i.test(content)) restricted = true;
   }
-  return { styles, links, theme, title: decodeEntities(title).replace(/[\x00-\x1f\x7f<>]/g, ' ').trim().slice(0, 100), thumbnail, restricted };
+  return { styles, links, theme, scripts, base, title: decodeEntities(title).replace(/[\x00-\x1f\x7f<>]/g, ' ').trim().slice(0, 100), thumbnail, restricted };
 }
-function withoutComments(css) {
-  const segments = [];
-  let cursor = 0;
-  while (cursor < css.length) {
-    const start = css.indexOf('/*', cursor);
-    if (start < 0) { segments.push(css.slice(cursor)); break; }
-    segments.push(css.slice(cursor, start));
-    const end = css.indexOf('*/', start + 2);
-    if (end < 0) break;
-    cursor = end + 2;
-  }
-  return segments.join(' ');
+function discoveryIssue(error, stage, signal) {
+  const code = error?.code;
+  const status = error?.httpStatus;
+  const redirect = error?.diagnostics?.stage === 'redirect';
+  let category;
+  if (code === 'INVALID_URL') category = 'invalid_url';
+  else if (signal?.aborted || code === 'timeout' || code === 'request_cancelled' || error?.cause?.code === 'ETIMEDOUT') category = 'timeout';
+  else if (['source_restricted', 'robots_disallowed', 'unsafe_destination'].includes(code)
+    || error?.cause?.code === 'unsafe_destination' || [401, 403, 429, 451].includes(status)) category = 'restricted';
+  else if (['out_of_scope', 'redirect_loop', 'invalid_redirect', 'too_many_redirects'].includes(code)
+    || redirect && error instanceof WebsitePolicyError) category = 'redirect_rejected';
+  else if (code === 'unsupported_content_type') category = 'unsupported_content_type';
+  else if (['response_too_large', 'decompressed_too_large'].includes(code)) category = 'resource_limit';
+  else if (code === 'dns_failed') category = 'network';
+  else if (error instanceof WebsiteRetrievalError) category = 'network';
+  else if (error instanceof WebsitePolicyError) category = 'restricted';
+  else category = 'service';
+  const failureStage = code === 'dns_failed' || error?.diagnostics?.stage === 'dns_validation' ? 'dns_resolution'
+    : category === 'unsupported_content_type' ? 'content_type_validation'
+      : (redirect && stage !== 'robots_policy') || category === 'redirect_rejected' ? 'redirect_handling' : stage;
+  return { stage: failureStage, category, ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {}) };
 }
-function parseCandidates(sources, theme = []) {
-  const colors = new Map(), fonts = new Map();
-  function add(map, key, item, score) {
-    const existing = map.get(key);
-    if (!existing) map.set(key, { item, score, strongest: score });
-    else {
-      existing.score += Math.min(score, 2);
-      if (score > existing.strongest) {
-        existing.item = item;
-        existing.strongest = score;
-      }
-    }
+
+function stylesheetLinks(links, base, origin) {
+  const sheets = new Map();
+  for (const { href, preload, media } of links) {
+    if (!href) continue;
+    let url;
+    try { url = safeUrl(new URL(href, base).href); } catch { continue; }
+    const sameOrigin = url.origin === origin;
+    const asset = url.pathname.toLowerCase();
+    const priority = Number(!preload) * 4 + Number(!media || media === 'all' || media === 'screen') * 2
+      + Number(/(?:main|global|site|app|style|theme|brand|font|index)/.test(asset)) * 3
+      - Number(/(?:vendor|reset|normalize|icons|print)/.test(asset)) * 4;
+    const existing = sheets.get(url.href);
+    if (!existing || priority > existing.priority) sheets.set(url.href, { url, sameOrigin, priority });
   }
-  for (const { value, url } of theme) {
-    const color = /^#[a-f\d]{3,6}$/i.test(value) && kit.hex(value);
-    if (color) add(colors, color, { hex: color, role: 'additional', source: { url, evidence: 'theme-color' } }, 6);
-  }
-  let remaining = TOTAL_CSS;
-  for (const { css, url, kind } of sources) {
-    // Declarations are evidence only. No CSS is injected, interpreted, or followed.
-    if (remaining <= 0) break;
-    const source = css.slice(0, Math.min(remaining, MAX_CSS));
-    remaining -= source.length;
-    const content = withoutComments(source);
-    for (const match of content.matchAll(/([^{}]{0,180})\{([^{}]{1,3000})\}/g)) {
-      const [, selector, body] = match;
-      const structural = /(?:\bnav\b|\bheader\b|\bbutton\b|\bbtn\b)/i.test(selector);
-      for (const declaration of body.split(';')) {
-        const colon = declaration.indexOf(':');
-        if (colon < 0) continue;
-        const property = declaration.slice(0, colon).trim().toLowerCase();
-        const value = declaration.slice(colon + 1).replace(/\s*!important\s*$/i, '').trim();
-        if (property === 'font-family' && !/@font-face/i.test(selector)) {
-          const family = value.split(',')[0].trim().replace(/^(['"])(.*?)\1$/, '$2');
-          if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u.test(family)
-            || /^(?:inherit|initial|unset|revert|sans-serif|serif|monospace|system-ui|cursive|fantasy|ui-\w+)$/i.test(family)) continue;
-          const match = kit.fontMatch(family);
-          const role = /(?:\bh[1-6]\b|heading|title)/i.test(selector) ? 'heading' : 'body';
-          add(fonts, family.toLowerCase(), { family, fontId: match?.id ?? null,
-            status: match ? 'supported' : /^(?:Arial|Helvetica|Georgia|Verdana|Times New Roman|Roboto|Open Sans|Montserrat)$/i.test(family) ? 'recognized' : 'unavailable',
-            role, source: { url, evidence: 'font-family' } }, role === 'heading' || /\bbody\b/.test(selector) ? 5 : 2);
-          continue;
-        }
-        const custom = property.startsWith('--') && /color|brand|primary|accent|background/.test(property);
-        if (!custom && !['color', 'background', 'background-color', 'border-color'].includes(property)) continue;
-        const color = /^#[a-f\d]{3,6}$/i.test(value) && kit.hex(value);
-        if (!color) continue;
-        const role = /accent/.test(property) || structural && property.startsWith('background') ? 'accent'
-          : /primary|brand/.test(property) ? 'primary' : /secondary/.test(property) ? 'secondary'
-          : /background/.test(property) ? 'background' : property === 'color' ? 'text' : 'additional';
-        const neutral = ['#FFFFFF', '#000000'].includes(color);
-        add(colors, color, { hex: color, role, source: { url, evidence: kind + ' · ' + property.slice(0, 70) } },
-          Math.max(1, (custom ? 8 : structural ? 5 : 2) - (neutral ? 3 : 0)));
-      }
-    }
-  }
-  const top = map => [...map.values()].sort((a, b) => b.score - a.score).slice(0, 10).map(entry => entry.item);
-  return { colors: top(colors), fonts: top(fonts) };
+  return [...sheets.values()].sort((a, b) => b.priority - a.priority);
 }
-async function discover(input, deps = {}, signal) {
-  const url = safeUrl(input);
+
+async function discover(input, deps = {}, parentSignal) {
+  const signal = AbortSignal.any([AbortSignal.timeout(DISCOVERY_MS), ...(parentSignal ? [parentSignal] : [])]);
   const retrieve = deps.retrieve || retrieveWebsiteText;
-  const options = await permitted(url, deps, signal);
-  const page = await retrieve(url.href, { ...options, includeHtml: true, allowEmpty: true });
-  const pageUrl = evidenceUrl(page.source.url);
-  const pageStyles = htmlStyles(page.internalHtml);
-  const sources = pageStyles.styles.map(css => ({ css, url: pageUrl, kind: 'HTML' }));
-  const visited = new Set();
-  for (const href of pageStyles.links) {
-    if (!href || visited.size >= 2 || options.delay > 500) break;
-    let sheet;
-    try { sheet = safeUrl(new URL(href, page.source.url).href); } catch { continue; }
-    if (!options.isAllowed(sheet) || visited.has(sheet.href)) continue;
-    visited.add(sheet.href);
-    try {
-      await delay(options.delay, undefined, { signal });
-      const result = await retrieve(sheet.href, { ...options, documentType: 'stylesheet',
-        maxResponseBytes: MAX_CSS, maxDecompressedBytes: MAX_CSS });
-      sources.push({ css: result.internalDocument, url: evidenceUrl(result.source.url), kind: 'CSS' });
-    } catch { signal?.throwIfAborted(); }
+  const warnings = [];
+  const diagnostics = { method: 'static', stylesheetReferences: 0, stylesheetAttempts: 0, stylesheetResponses: 0, warnings };
+  let url, page, pageStyles, stage = 'url_normalization';
+  const policies = new Map();
+  async function policyFor(target) {
+    if (!policies.has(target.origin)) {
+      // Check destination-independent robots first, then apply its rules to each resource.
+      policies.set(target.origin, permitted(target, deps, signal, true));
+    }
+    const policy = await policies.get(target.origin);
+    if (!policy.isAllowed(target)) throw new WebsiteRetrievalError('robots_disallowed', 'The resource is excluded by robots policy.');
+    return policy;
   }
-  return { ...parseCandidates(sources, pageStyles.theme.map(value => ({ value, url: pageUrl }))), sourceUrl: pageUrl };
+  try {
+    url = safeUrl(input);
+    stage = 'robots_policy';
+    const options = await policyFor(url);
+    const pagePolicies = new Map([[url.origin, options]]);
+    stage = 'html_retrieval';
+    const site = url.hostname.replace(/^www\./, '');
+    page = await retrieve(url.href, { ...options, includeHtml: true, allowEmpty: true,
+      includeResponseMetadata: true,
+      isAllowed: target => !!pagePolicies.get(target.origin)?.isAllowed(target),
+      async beforeRedirect(target) {
+        if (!kit.publicLink(target.href) || target.hostname.replace(/^www\./, '') !== site) {
+          throw new WebsiteRetrievalError('out_of_scope', 'The webpage redirects outside the discovery site.');
+        }
+        stage = 'robots_policy';
+        const policy = await policyFor(target);
+        pagePolicies.set(target.origin, policy);
+        // Keep the redirect within robots limits without waiting on long delays.
+        if (policy.delay > 500) throw new WebsiteRetrievalError('source_restricted', 'The crawl delay exceeds the discovery budget.');
+        await delay(policy.delay, undefined, { signal });
+        stage = 'html_retrieval';
+        return true;
+      }
+    });
+    diagnostics.pageResponse = page.internalResponse;
+    stage = 'html_parsing';
+    pageStyles = htmlStyles(page.internalHtml);
+    diagnostics.inlineStyles = pageStyles.styles.length;
+    diagnostics.themeColors = pageStyles.theme.length;
+  } catch (error) {
+    error.discoveryIssue = discoveryIssue(error, stage, signal);
+    throw error;
+  }
+
+  const pageUrl = evidenceUrl(page.source.url);
+  const pageOrigin = new URL(pageUrl).origin;
+  const sources = pageStyles.styles.map(css => ({ css, url: pageUrl, kind: 'HTML' }));
+  const theme = pageStyles.theme.map(value => ({ value, url: pageUrl }));
+  let base = page.source.url;
+  if (pageStyles.base) {
+    try { base = safeUrl(new URL(pageStyles.base, base).href).href; } catch { /* Use the response URL. */ }
+  }
+  const stylesheets = stylesheetLinks(pageStyles.links, base, pageOrigin);
+  diagnostics.stylesheetReferences = stylesheets.length;
+  diagnostics.stylesheetHosts = [...new Set(stylesheets.map(({ url }) => url.hostname))].slice(0, 12);
+  let remaining = TOTAL_CSS - sources.reduce((sum, { css }) => sum + Buffer.byteLength(css), 0);
+  let external = 0;
+  const retrieved = new Set();
+
+  async function scanSheets(sheets) {
+    for (const { url: sheet, sameOrigin } of sheets) {
+      if (diagnostics.stylesheetAttempts >= MAX_STYLESHEETS || remaining <= 0 || signal.aborted) break;
+      if (retrieved.has(sheet.href)) continue;
+      if (!sameOrigin && external++ >= MAX_EXTERNAL) break;
+      diagnostics.stylesheetAttempts++;
+      let stage = 'robots_policy';
+      try {
+        const options = await policyFor(sheet);
+        if (options.delay > 500) throw new WebsiteRetrievalError('source_restricted', 'The crawl delay exceeds the discovery budget.');
+        await delay(options.delay, undefined, { signal });
+        stage = 'stylesheet_retrieval';
+        const bytes = Math.min(remaining, MAX_CSS);
+        const result = await retrieve(sheet.href, { ...options, documentType: 'stylesheet', timeoutMs: 2100,
+          maxResponseBytes: bytes, maxDecompressedBytes: bytes,
+          isAllowed: target => options.isAllowed(target)
+        });
+        remaining -= Buffer.byteLength(result.internalDocument);
+        retrieved.add(result.source.url);
+        diagnostics.stylesheetResponses++;
+        sources.push({ css: result.internalDocument, url: evidenceUrl(result.source.url), kind: 'CSS' });
+      } catch (error) {
+        warnings.push(discoveryIssue(error, stage, signal));
+      }
+    }
+  }
+
+  await scanSheets(stylesheets.filter(sheet => sheet.sameOrigin));
+  let findings = parseCandidates(sources, theme, diagnostics);
+  // Only contact third-party stylesheet hosts if first-party evidence is insufficient.
+  if (!findings.colors.length || !findings.fonts.some(font => font.status !== 'system')) {
+    const before = sources.length;
+    await scanSheets(stylesheets.filter(sheet => !sheet.sameOrigin));
+    if (sources.length !== before) findings = parseCandidates(sources, theme, diagnostics);
+  }
+  if (signal.aborted && !warnings.some(warning => warning.category === 'timeout')) {
+    warnings.push({ stage: 'stylesheet_retrieval', category: 'timeout' });
+  }
+  if (diagnostics.bounded || remaining <= 0) warnings.push({ stage: 'css_parsing', category: 'resource_limit' });
+  const { colors, fonts } = findings;
+  const fontsFound = fonts.some(font => font.status !== 'system');
+  const outcome = colors.length && fontsFound ? 'complete'
+    : colors.length ? 'colors_only' : fontsFound ? 'fonts_only'
+      : warnings.find(warning => warning.category === 'restricted') ? 'restricted'
+        : warnings.find(warning => warning.category === 'timeout') ? 'timeout'
+          : warnings.length && !diagnostics.stylesheetResponses && !sources.length ? 'styles_unavailable'
+            : pageStyles.scripts && !diagnostics.declarations ? 'rendering_may_be_required' : 'no_candidates';
+  return { ...findings, sourceUrl: pageUrl, outcome, diagnostics };
 }
 async function reference(input, type, deps = {}, signal) {
   const url = safeUrl(input);
@@ -220,4 +289,4 @@ async function reference(input, type, deps = {}, signal) {
   } catch { signal?.throwIfAborted(); }
   return { url: url.href, title, thumbnail };
 }
-module.exports = { discover, reference, parseCandidates, htmlStyles, safeUrl };
+module.exports = { discover, reference, parseCandidates, htmlStyles, safeUrl, discoveryIssue };

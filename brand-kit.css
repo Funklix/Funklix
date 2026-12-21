@@ -313,3 +313,9 @@
 .brand-kit-candidate-description:not(:has(.brand-kit-swatch)) > * { grid-column: 1; }
 .brand-kit-candidate details { align-self: start; }
 .brand-kit-candidate details[open] > * + * { margin-block-start: .5rem; }
+.brand-kit-toolbar .brand-kit-website {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.brand-kit-toolbar .brand-kit-status { flex: 1 1 100%; }
+.brand-kit-panel .brand-kit-field-error { color: var(--fk-color-text-danger, var(--fk-color-text-primary)); }

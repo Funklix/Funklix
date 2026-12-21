@@ -1,10 +1,14 @@
 {
   "dependencies": {
     "@vercel/blob": "latest",
+    "culori": "4.0.2",
     "js-tiktoken": "1.0.21",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "postcss-safe-parser": "7.1.0",
+    "postcss-value-parser": "4.2.0"
   },
   "scripts": {
+    "check:bw51.1:r2": "node scripts/check-bw51-1-r2-discovery.js && node scripts/check-bw51-1-r2-discovery-browser.js",
     "check:bw51.1": "node scripts/check-bw51-1-brand-kit.js && node scripts/check-bw51-1-brand-kit-browser.js && node scripts/check-bw51-1-r1-brand-kit-integrity-browser.js",
     "check:bw50.3": "node scripts/check-bw50-3-brand-profile-visual-browser.js",
     "check:bw50.2": "node scripts/check-bw50-2-brand-profile-browser.js",
