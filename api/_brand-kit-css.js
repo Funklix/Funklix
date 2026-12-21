@@ -17,6 +17,9 @@ const colorFunctions = /^(?:rgba?|hsla?|oklch)\(/i;
 const custom = /^--[\w-]+$/;
 const brandedColor = /(?:^|[-_])(?:color|brand|primary|accent|secondary|bg|background|foreground|text)(?:[-_]|$)/i;
 const typography = /(?:^|[-_])(?:font|typeface|family)(?:[-_]|$)/i;
+const fontMetric = /(?:^|[-_])(?:weight|size|style|stretch|variation|feature|spacing|leading|line-height)(?:[-_]|$)/i;
+const socialToken = /(?:^|[-_])(?:facebook|instagram|tiktok|youtube|linkedin|twitter|whatsapp|pinterest|reddit|discord|snapchat|mastodon|bluesky|threads)(?:[-_]|$)/i;
+const colorVariant = /(?:^|[-_])(?:faint|soft|wash|border|hover|active|muted|subtle)(?:[-_]|$)/i;
 const channel = value => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).padStart(2, '0').toUpperCase();
 
 function colorValue(value) {
@@ -68,7 +71,8 @@ function firstFamily(value) {
   const first = (comma < 0 ? tokens : tokens.slice(0, comma)).filter(token => token.type !== 'space');
   const family = first.length === 1 && first[0].type === 'string' && !first[0].unclosed
     ? first[0].value
-    : first.every(token => token.type === 'word') ? first.map(token => token.value).join(' ') : '';
+    : first.every(token => token.type === 'word' && /^(?:-?[\p{L}_]|--)[\p{L}\p{N}_-]*$/u.test(token.value))
+      ? first.map(token => token.value).join(' ') : '';
   return /^[\p{L}\p{N}-][\p{L}\p{N} ._-]{0,79}$/u.test(family) && !generic.test(family) ? family : null;
 }
 
@@ -170,9 +174,9 @@ function parseCandidates(sources, theme = [], diagnostics) {
     const selector = parent.selector || '';
     const property = prop.toLowerCase();
     const variable = custom.test(prop);
-    const isFont = property === 'font-family' || variable && typography.test(prop);
+    const isFont = property === 'font-family' || variable && typography.test(prop) && !fontMetric.test(prop);
     const isColor = ['color', 'background', 'background-color', 'border-color'].includes(property)
-      || variable && brandedColor.test(prop);
+      || variable && brandedColor.test(prop) && !socialToken.test(prop);
     if (!isFont && !isColor) continue;
     const resolved = resolveValue(value, name => collected.local.get(parent)?.has(name)
       ? collected.local.get(parent).get(name) : collected.global.get(name));
@@ -192,14 +196,22 @@ function parseCandidates(sources, theme = [], diagnostics) {
       const color = colorValue(resolved);
       if (!color) continue;
       const [role, score] = colorRole(property, selector);
+      const variant = Number(variable && colorVariant.test(property)) * 3;
       const evidence = kind + ' · ' + property.slice(0, 65) + (color.hexWithAlpha ? ' · ' + color.hexWithAlpha : '');
       const neutral = ['#FFFFFF', '#000000'].includes(color.hex) ? 3 : 0;
       add(colors, color.hexWithAlpha || color.hex, { ...color, role, source: { url, evidence } },
-        Math.max(1, score - neutral - (color.hexWithAlpha ? 2 : 0)));
+        Math.max(1, score - neutral - variant - (color.hexWithAlpha ? 3 : 0)));
     }
   }
   const rank = map => [...map.values()].sort((a, b) => b.strongest + b.repetition - a.strongest - a.repetition);
-  const rankedColors = rank(colors), rankedFonts = rank(fonts);
+  const alphaColors = new Set();
+  const rankedColors = rank(colors).filter(({ item }) => {
+    if (!item.hexWithAlpha) return true;
+    if (alphaColors.has(item.hex)) return false;
+    alphaColors.add(item.hex);
+    return true;
+  });
+  const rankedFonts = rank(fonts);
   if (diagnostics) Object.assign(diagnostics, {
     parsedSources: collected.parsedSources,
     declarations: collected.declarations.length,

@@ -17,8 +17,11 @@ const safeUrl = input => {
 function report(data) {
   console.log(JSON.stringify(data, null, 2));
   if (process.env.GITHUB_ACTIONS !== 'true') return;
-  const { resources, ...result } = data;
-  for (const [type, value] of [['result', result], ...resources.map(value => ['resource', value])]) {
+  const { resources, colors = [], fonts = [], ...result } = data;
+  for (const [type, value] of [
+    ['result', result], ...resources.map(value => ['resource', value]),
+    ...colors.map(value => ['color', value]), ...fonts.map(value => ['font', value])
+  ]) {
     const message = JSON.stringify(value).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
     console.log(`::notice title=TLDR ${type}::${message}`);
   }
