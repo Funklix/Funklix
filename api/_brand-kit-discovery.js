@@ -188,7 +188,7 @@ async function discover(input, deps = {}, signal) {
       sources.push({ css: result.internalDocument, url: evidenceUrl(result.source.url), kind: 'CSS' });
     } catch { signal?.throwIfAborted(); }
   }
-  return parseCandidates(sources, pageStyles.theme.map(value => ({ value, url: pageUrl })));
+  return { ...parseCandidates(sources, pageStyles.theme.map(value => ({ value, url: pageUrl }))), sourceUrl: pageUrl };
 }
 async function reference(input, type, deps = {}, signal) {
   const url = safeUrl(input);

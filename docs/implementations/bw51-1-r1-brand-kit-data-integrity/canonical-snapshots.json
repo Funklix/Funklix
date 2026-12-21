@@ -1,0 +1,286 @@
+{
+  "initial": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "workspace_id": "11111111-1111-4111-8111-111111111111",
+    "name": "TLDR",
+    "brand_core": {
+      "brandCore": "TLDR helps creators capture and share the best moments from their livestreams.",
+      "valueProposition": "Turn hours of live video into highlights that communities can share.",
+      "personas": [
+        {
+          "name": "Livestream creators",
+          "note": "Small teams publishing clips across channels."
+        }
+      ],
+      "toneOfVoice": [
+        "Clear",
+        "Encouraging"
+      ],
+      "messagingPillars": [
+        "Make every stream count"
+      ],
+      "brandAssets": {
+        "domain": "https://tldr.example/",
+        "colors": [
+          "#39286e"
+        ],
+        "typography": "Inter",
+        "references": [
+          "https://tldr.example/archive"
+        ]
+      },
+      "brandDNA": {
+        "userApproved": true,
+        "primaryArchetype": "Creator",
+        "secondaryArchetype": "Sage",
+        "personality": "Curious, inventive and practical.",
+        "avatar": {
+          "userApproved": true,
+          "imageUrl": "/docs/design/bw49-brand-experience/avatar-study.webp"
+        }
+      },
+      "visualBrandKit": {
+        "version": 1,
+        "palette": [
+          {
+            "hex": "#235A87",
+            "label": "Studio Blue",
+            "role": "primary",
+            "source": null
+          }
+        ],
+        "fonts": [],
+        "references": [
+          {
+            "id": "239d180e-0b29-4d81-88fd-ba8f11307d30",
+            "type": "page",
+            "url": "https://tldr.example/studio",
+            "title": "Studio light",
+            "description": "",
+            "notes": "Directional daylight",
+            "category": "photography"
+          }
+        ]
+      }
+    },
+    "revision": 1,
+    "created_at": "2026-10-08T08:00:00.000Z",
+    "updated_at": "2026-10-08T08:00:00.000Z",
+    "logo_url": "/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1",
+    "logo_revision": 1,
+    "logo_source": "uploaded",
+    "logo_updated_at": null,
+    "access": {
+      "role": "owner",
+      "canReadBrand": true,
+      "canViewCanonicalBrandCore": true,
+      "canEditCanonicalBrand": true,
+      "canCreateBrandBoards": true,
+      "canViewAllBrandBoards": true,
+      "canEditAllBrandBoards": true,
+      "canManageBrandMembers": true,
+      "canManageBrandAdmins": true
+    }
+  },
+  "saved": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "workspace_id": "11111111-1111-4111-8111-111111111111",
+    "name": "TLDR",
+    "brand_core": {
+      "brandCore": "TLDR helps creators capture and share the best moments from their livestreams.",
+      "valueProposition": "Turn hours of live video into highlights that communities can share.",
+      "personas": [
+        {
+          "name": "Livestream creators",
+          "note": "Small teams publishing clips across channels."
+        }
+      ],
+      "toneOfVoice": [
+        "Clear",
+        "Encouraging"
+      ],
+      "messagingPillars": [
+        "Make every stream count"
+      ],
+      "brandAssets": {
+        "domain": "https://tldr.example/",
+        "colors": [
+          "#39286e"
+        ],
+        "typography": "Inter",
+        "references": [
+          "https://tldr.example/archive"
+        ]
+      },
+      "brandDNA": {
+        "userApproved": true,
+        "primaryArchetype": "Creator",
+        "secondaryArchetype": "Sage",
+        "personality": "Curious, inventive and practical.",
+        "avatar": {
+          "userApproved": true,
+          "imageUrl": "/docs/design/bw49-brand-experience/avatar-study.webp"
+        }
+      },
+      "visualBrandKit": {
+        "version": 1,
+        "palette": [
+          {
+            "hex": "#235A87",
+            "label": "Studio Blue",
+            "role": "primary",
+            "source": null
+          }
+        ],
+        "fonts": [
+          {
+            "role": "heading",
+            "id": "lora",
+            "weight": 400,
+            "source": null
+          },
+          {
+            "role": "body",
+            "id": "inter",
+            "weight": 400,
+            "source": null
+          }
+        ],
+        "references": [
+          {
+            "id": "239d180e-0b29-4d81-88fd-ba8f11307d30",
+            "type": "page",
+            "url": "https://tldr.example/studio",
+            "title": "Studio light",
+            "description": "",
+            "notes": "Directional daylight",
+            "category": "photography"
+          }
+        ]
+      }
+    },
+    "revision": 2,
+    "created_at": "2026-10-08T08:00:00.000Z",
+    "updated_at": "2026-10-08T08:00:00.000Z",
+    "logo_url": "/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1",
+    "logo_revision": 1,
+    "logo_source": "uploaded",
+    "logo_updated_at": null,
+    "access": {
+      "role": "owner",
+      "canReadBrand": true,
+      "canViewCanonicalBrandCore": true,
+      "canEditCanonicalBrand": true,
+      "canCreateBrandBoards": true,
+      "canViewAllBrandBoards": true,
+      "canEditAllBrandBoards": true,
+      "canManageBrandMembers": true,
+      "canManageBrandAdmins": true
+    }
+  },
+  "after": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "workspace_id": "11111111-1111-4111-8111-111111111111",
+    "name": "TLDR",
+    "brand_core": {
+      "brandCore": "TLDR helps creators capture and share the best moments from their livestreams.",
+      "valueProposition": "Turn hours of live video into highlights that communities can share.",
+      "personas": [
+        {
+          "name": "Livestream creators",
+          "note": "Small teams publishing clips across channels."
+        }
+      ],
+      "toneOfVoice": [
+        "Clear",
+        "Encouraging"
+      ],
+      "messagingPillars": [
+        "Make every stream count"
+      ],
+      "brandAssets": {
+        "domain": "https://tldr.example/",
+        "colors": [
+          "#39286e"
+        ],
+        "typography": "Inter",
+        "references": [
+          "https://tldr.example/archive"
+        ]
+      },
+      "brandDNA": {
+        "userApproved": true,
+        "primaryArchetype": "Creator",
+        "secondaryArchetype": "Sage",
+        "personality": "Curious, inventive and practical.",
+        "avatar": {
+          "userApproved": true,
+          "imageUrl": "/docs/design/bw49-brand-experience/avatar-study.webp"
+        }
+      },
+      "visualBrandKit": {
+        "version": 1,
+        "palette": [
+          {
+            "hex": "#235A87",
+            "label": "Studio Blue",
+            "role": "primary",
+            "source": null
+          },
+          {
+            "hex": "#FFD166",
+            "label": "",
+            "role": "accent",
+            "source": {
+              "url": "https://tldr.example/styles.css",
+              "evidence": "CSS · --brand-accent"
+            }
+          }
+        ],
+        "fonts": [
+          {
+            "role": "heading",
+            "id": "lora",
+            "weight": 400,
+            "source": null
+          },
+          {
+            "role": "body",
+            "id": "inter",
+            "weight": 400,
+            "source": null
+          }
+        ],
+        "references": [
+          {
+            "id": "239d180e-0b29-4d81-88fd-ba8f11307d30",
+            "type": "page",
+            "url": "https://tldr.example/studio",
+            "title": "Studio light",
+            "description": "",
+            "notes": "Directional daylight",
+            "category": "photography"
+          }
+        ]
+      }
+    },
+    "revision": 3,
+    "created_at": "2026-10-08T08:00:00.000Z",
+    "updated_at": "2026-10-08T08:00:00.000Z",
+    "logo_url": "/api/brands/22222222-2222-4222-8222-222222222222/logo?revision=1",
+    "logo_revision": 1,
+    "logo_source": "uploaded",
+    "logo_updated_at": null,
+    "access": {
+      "role": "owner",
+      "canReadBrand": true,
+      "canViewCanonicalBrandCore": true,
+      "canEditCanonicalBrand": true,
+      "canCreateBrandBoards": true,
+      "canViewAllBrandBoards": true,
+      "canEditAllBrandBoards": true,
+      "canManageBrandMembers": true,
+      "canManageBrandAdmins": true
+    }
+  }
+}
