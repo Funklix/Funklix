@@ -98,9 +98,11 @@ function collect(sources) {
       if (!custom.test(prop) || parent.type !== 'rule') return;
       if (!local.has(parent)) local.set(parent, new Map());
       setDefinition(local.get(parent), prop, value);
-      if (parent.selector.trim() === ':root' || parent.selector.trim() === 'html') {
+      if (parent.selector.split(',').some(selector => /^(?::root|html)$/i.test(selector.trim()))) {
         // Conditional definitions can override the root. Resolve them only within their rule.
-        setDefinition(global, prop, parent.parent === root ? value : null);
+        let scope = parent.parent;
+        while (scope.type === 'atrule' && scope.name.toLowerCase() === 'layer') scope = scope.parent;
+        setDefinition(global, prop, scope === root ? value : null);
       }
     });
   }

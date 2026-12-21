@@ -121,6 +121,9 @@ async function parse() {
   const scoped = parseCandidates([{ url: site, kind: 'CSS',
     css: ':root{--x:#faa}@media (prefers-color-scheme:dark){:root{--x:#dee}} body{color:var(--x)}.scope{--y:#ada}.other{color:var(--y)}' }]);
   assert.deepEqual(scoped.colors, []);
+  const layered = parseCandidates([{ url: site, kind: 'CSS',
+    css: '@layer theme{:root,:host{--tone:#baf}}.primary{background:var(--tone)}' }]);
+  assert.equal(layered.colors[0].hex, '#BBAAFF');
 }
 
 async function retrieval() {
