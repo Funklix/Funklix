@@ -1,6 +1,8 @@
 const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
+const { Writable, addAbortSignal } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { validateWebsiteUrl, resolvePublicAddresses, WebsitePolicyError } = require('./_website-url-policy');
 const { extractHtmlText } = require('./_html-text-extractor');
 
@@ -100,9 +102,17 @@ function requestOnce(url, addresses, { signal, requestImpl, diagnostics = create
   });
 }
 
-async function readBounded(response, maxBytes, maxDecompressedBytes, diagnostics) {
+function responseLimits(response, maxBytes, maxDecompressedBytes, diagnostics) {
   diagnostics.stage = 'response_stream';
+  diagnostics.maxResponseBytes = maxBytes;
+  diagnostics.maxDecompressedBytes = maxDecompressedBytes;
   const declared = Number(response.headers['content-length']);
+  if (Number.isSafeInteger(declared) && declared >= 0) diagnostics.declaredBytes = declared;
+  return declared;
+}
+
+async function readBounded(response, maxBytes, maxDecompressedBytes, diagnostics) {
+  const declared = responseLimits(response, maxBytes, maxDecompressedBytes, diagnostics);
   if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); throw new WebsiteRetrievalError('response_too_large', 'The webpage is too large to import.'); }
   const chunks = [];
   let total = 0;
@@ -115,6 +125,7 @@ async function readBounded(response, maxBytes, maxDecompressedBytes, diagnostics
   const compressed = Buffer.concat(chunks, total);
   const encoding = String(response.headers['content-encoding'] || 'identity').toLowerCase();
   let decoded;
+  diagnostics.stage = 'decompression';
   try {
     if (encoding === 'identity') decoded = compressed;
     else if (encoding === 'gzip') decoded = zlib.gunzipSync(compressed, { maxOutputLength: maxDecompressedBytes + 1 });
@@ -123,11 +134,73 @@ async function readBounded(response, maxBytes, maxDecompressedBytes, diagnostics
     else throw new WebsiteRetrievalError('unsupported_encoding', 'The webpage uses an unsupported response encoding.');
   } catch (error) {
     if (error instanceof WebsiteRetrievalError) throw error;
+    if (error?.code === 'ERR_BUFFER_TOO_LARGE') diagnostics.decompressedBytes = maxDecompressedBytes + 1;
     throw new WebsiteRetrievalError(error?.code === 'ERR_BUFFER_TOO_LARGE' ? 'decompressed_too_large' : 'invalid_encoding', 'The webpage could not be decoded safely.');
   }
-  if (decoded.length > maxDecompressedBytes) throw new WebsiteRetrievalError('decompressed_too_large', 'The webpage expands beyond the safe import boundary.');
   diagnostics.decompressedBytes = decoded.length;
+  if (decoded.length > maxDecompressedBytes) throw new WebsiteRetrievalError('decompressed_too_large', 'The webpage expands beyond the safe import boundary.');
   return decoded.toString('utf8');
+}
+
+// Visual discovery opts in to a prefix. Other callers still require a complete body.
+async function readVisualPrefix(response, maxBytes, maxDecompressedBytes, diagnostics, signal) {
+  responseLimits(response, maxBytes, maxDecompressedBytes, diagnostics);
+  const encoding = String(response.headers['content-encoding'] || 'identity').toLowerCase();
+  const decoders = { gzip: zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress };
+  const decode = Object.hasOwn(decoders, encoding) ? decoders[encoding] : null;
+  let transferClipped = false;
+  async function* wire() {
+    let received = 0;
+    for await (const chunk of response) {
+      const remaining = maxBytes - received;
+      received += chunk.length;
+      diagnostics.boundedBytesReceived = Math.min(received, maxBytes + 1);
+      transferClipped = received > maxBytes;
+      if (remaining > 0) yield chunk.subarray(0, remaining);
+      if (transferClipped) return;
+    }
+  }
+
+  const chunks = [];
+  let size = 0;
+  const cutoff = new Error('Visual prefix collected');
+  let decodedClipped = false;
+  const collect = new Writable({
+    write(chunk, _encoding, done) {
+      const remaining = maxDecompressedBytes - size;
+      if (remaining > 0) chunks.push(chunk.subarray(0, remaining));
+      size += Math.min(chunk.length, remaining);
+      decodedClipped = chunk.length > remaining;
+      done(decodedClipped ? cutoff : undefined);
+    }
+  });
+  try {
+    if (!decode && encoding !== 'identity') {
+      throw new WebsiteRetrievalError('unsupported_encoding', 'The webpage uses an unsupported response encoding.');
+    }
+    addAbortSignal(signal, response);
+    await pipeline(wire(), ...(decode ? [decode()] : []), collect, { signal });
+  } catch (error) {
+    // Cutting a compressed transfer can leave a stream without its end marker.
+    // Accept that specific decoder error only after our own transfer cutoff.
+    if (error !== cutoff && !(transferClipped && error?.code === 'Z_BUF_ERROR')) {
+      if (/^(?:Z_|ERR_PADDING_)/.test(error?.code || '')) {
+        diagnostics.stage = 'decompression';
+        throw new WebsiteRetrievalError('invalid_encoding', 'The webpage could not be decoded safely.');
+      }
+      throw error;
+    }
+  } finally {
+    response.destroy();
+  }
+  signal.throwIfAborted();
+  diagnostics.decompressedBytes = size + Number(decodedClipped);
+  if (transferClipped || decodedClipped) {
+    diagnostics.limitCode = decodedClipped && (decode || maxDecompressedBytes < maxBytes)
+      ? 'decompressed_too_large' : 'response_too_large';
+    diagnostics.stage = diagnostics.limitCode === 'response_too_large' ? 'response_stream' : 'decompression';
+  }
+  return Buffer.concat(chunks, size).toString('utf8');
 }
 
 async function retrieveWebsiteText(input, options = {}) {
@@ -144,6 +217,7 @@ async function retrieveWebsiteText(input, options = {}) {
     if (options.signal?.aborted) controller.abort(options.signal.reason);
     const visited = new Set();
     for (let redirects = 0; ; redirects += 1) {
+      controller.signal.throwIfAborted();
       Object.assign(diagnostics, {
         addressFamily: null, dnsStarted: false, dnsCompleted: false, addressSelected: false,
         socketStarted: false, socketConnected: false, tlsStarted: false, tlsCompleted: false,
@@ -156,6 +230,7 @@ async function retrieveWebsiteText(input, options = {}) {
       diagnostics.stage = 'dns_lookup';
       diagnostics.dnsStarted = true;
       const addresses = await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, ''), options.lookup, diagnostics);
+      controller.signal.throwIfAborted();
       diagnostics.stage = 'address_selection';
       diagnostics.addressSelected = true;
       diagnostics.addressFamily = addresses[0].family;
@@ -178,8 +253,14 @@ async function retrieveWebsiteText(input, options = {}) {
       diagnostics.stage = 'content_type';
       const types = options.documentType === 'stylesheet' ? ['text/css'] : options.documentType === 'robots' ? ['text/plain'] : options.documentType === 'sitemap' ? ['application/xml', 'text/xml', 'application/xhtml+xml'] : ['text/html', 'application/xhtml+xml'];
       if (!types.includes(type)) { response.destroy(); throw new WebsiteRetrievalError('unsupported_content_type', 'Only HTML webpages are supported.'); }
-      const html = await readBounded(response, options.maxResponseBytes ?? MAX_RESPONSE_BYTES, options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES, diagnostics);
-      const metadata = options.includeResponseMetadata ? { internalResponse: { status, contentType: type, redirects: diagnostics.redirectCount } } : {};
+      const read = options.visualPrefix ? readVisualPrefix : readBounded;
+      const html = await read(response, options.maxResponseBytes ?? MAX_RESPONSE_BYTES,
+        options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES, diagnostics, controller.signal);
+      const metadata = options.includeResponseMetadata ? { internalResponse: {
+        status, contentType: type, redirects: diagnostics.redirectCount,
+        ...(options.visualPrefix ? responseSize(diagnostics) : {}),
+        ...(diagnostics.limitCode ? { limitCode: diagnostics.limitCode, stage: diagnostics.stage } : {})
+      } } : {};
       if (options.documentType) return { source: { url: url.href }, internalDocument: html, ...metadata };
       // Analysis needs navigation even on a script-only/empty page. The public
       // specific-page extractor retains its original empty-content behavior.
@@ -212,4 +293,9 @@ async function retrieveWebsiteText(input, options = {}) {
   }
 }
 
-module.exports = { retrieveWebsiteText, requestOnce, readBounded, WebsiteRetrievalError, MAX_REDIRECTS, MAX_RESPONSE_BYTES, MAX_DECOMPRESSED_BYTES, TIMEOUT_MS };
+function responseSize(metrics = {}) {
+  const { declaredBytes, boundedBytesReceived, decompressedBytes, maxResponseBytes, maxDecompressedBytes } = metrics;
+  return { declaredBytes, boundedBytesReceived, decompressedBytes, maxResponseBytes, maxDecompressedBytes };
+}
+
+module.exports = { responseSize, retrieveWebsiteText, requestOnce, readBounded, WebsiteRetrievalError, MAX_REDIRECTS, MAX_RESPONSE_BYTES, MAX_DECOMPRESSED_BYTES, TIMEOUT_MS };

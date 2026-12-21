@@ -8,6 +8,8 @@ const kit = require('../brand-kit-contract');
 const MAX_CSS = 256 * 1024;
 const TOTAL_CSS = 768 * 1024;
 const MAX_DECLARATIONS = 12000;
+const MAX_NODES = 32000;
+const MAX_NESTING = 48;
 const rgb = converter('rgb');
 const generic = /^(?:inherit|initial|unset|revert(?:-layer)?|default)$/i;
 const system = /^(?:sans-serif|serif|monospace|system-ui|cursive|fantasy|math|fangsong|emoji|ui-[\w-]+|-apple-system|BlinkMacSystemFont|Segoe UI)$/i;
@@ -17,6 +19,9 @@ const colorFunctions = /^(?:rgba?|hsla?|oklch)\(/i;
 const custom = /^--[\w-]+$/;
 const brandedColor = /(?:^|[-_])(?:color|brand|primary|accent|secondary|bg|background|foreground|text)(?:[-_]|$)/i;
 const typography = /(?:^|[-_])(?:font|typeface|family)(?:[-_]|$)/i;
+const fontMetric = /(?:^|[-_])(?:weight|size|style|stretch|variation|feature|spacing|leading|line-height)(?:[-_]|$)/i;
+const socialToken = /(?:^|[-_])(?:facebook|instagram|tiktok|youtube|linkedin|twitter|whatsapp|pinterest|reddit|discord|snapchat|mastodon|bluesky|threads)(?:[-_]|$)/i;
+const colorVariant = /(?:^|[-_])(?:faint|soft|wash|border|hover|active|muted|subtle)(?:[-_]|$)/i;
 const channel = value => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).padStart(2, '0').toUpperCase();
 
 function colorValue(value) {
@@ -68,8 +73,30 @@ function firstFamily(value) {
   const first = (comma < 0 ? tokens : tokens.slice(0, comma)).filter(token => token.type !== 'space');
   const family = first.length === 1 && first[0].type === 'string' && !first[0].unclosed
     ? first[0].value
-    : first.every(token => token.type === 'word') ? first.map(token => token.value).join(' ') : '';
+    : first.every(token => token.type === 'word' && /^(?:-?[\p{L}_]|--)[\p{L}\p{N}_-]*$/u.test(token.value))
+      ? first.map(token => token.value).join(' ') : '';
   return /^[\p{L}\p{N}-][\p{L}\p{N} ._-]{0,79}$/u.test(family) && !generic.test(family) ? family : null;
+}
+
+// A clipped declaration can still look valid (for example #abc from #abcdef).
+// Retain only boundaries outside strings, comments and component values.
+function completeCssPrefix(css) {
+  let quote = '', depth = 0, end = 0;
+  for (let i = 0; i < css.length; i++) {
+    const char = css[i];
+    if (char === '\\') { i++; continue; }
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      if (close < 0) break;
+      i = close + 1;
+    } else if (char === '(' || char === '[') depth++;
+    else if (char === ')' || char === ']') depth = Math.max(0, depth - 1);
+    else if (!depth && (char === ';' || char === '}')) end = i + 1;
+  }
+  return css.slice(0, end);
 }
 
 function collect(sources) {
@@ -77,25 +104,38 @@ function collect(sources) {
   const global = new Map(), local = new Map();
   let remaining = TOTAL_CSS;
   let parsedSources = 0;
+  let visited = 0;
   let bounded = false;
   function setDefinition(map, prop, value) {
     if (!map.has(prop)) map.set(prop, value);
     else if (map.get(prop) !== value) map.set(prop, null);
   }
-  for (const { css, url, kind } of sources) {
-    if (remaining <= 0 || declarations.length >= MAX_DECLARATIONS) { bounded = true; break; }
+  for (const { css, url, kind, partial } of sources) {
+    if (remaining <= 0 || visited >= MAX_NODES || declarations.length >= MAX_DECLARATIONS) { bounded = true; break; }
     const source = css.slice(0, Math.min(remaining, MAX_CSS));
     bounded ||= source.length < css.length;
     remaining -= source.length;
-    const root = parse(source);
+    const root = parse(partial || source.length < css.length ? completeCssPrefix(source) : source);
     if (root.nodes.length) parsedSources++;
-    root.walkDecls(declaration => {
-      if (declarations.length >= MAX_DECLARATIONS) { bounded = true; return false; }
+    const frames = [{ nodes: root.nodes, index: 0 }];
+    while (frames.length) {
+      const frame = frames.at(-1);
+      const declaration = frame.nodes[frame.index++];
+      if (!declaration) { frames.pop(); continue; }
+      if (++visited > MAX_NODES || declarations.length >= MAX_DECLARATIONS) {
+        bounded = true;
+        break;
+      }
+      if (declaration.nodes?.length) {
+        if (frames.length < MAX_NESTING) frames.push({ nodes: declaration.nodes, index: 0 });
+        else bounded = true;
+      }
+      if (declaration.type !== 'decl') continue;
       const { prop, value, parent } = declaration;
-      if (value.length > 512 || !['rule', 'atrule'].includes(parent.type)) return;
-      if (parent.type === 'atrule' && parent.name.toLowerCase() !== 'font-face') return;
+      if (value.length > 512 || !['rule', 'atrule'].includes(parent.type)) continue;
+      if (parent.type === 'atrule' && parent.name.toLowerCase() !== 'font-face') continue;
       declarations.push({ prop, value, parent, url, kind });
-      if (!custom.test(prop) || parent.type !== 'rule') return;
+      if (!custom.test(prop) || parent.type !== 'rule') continue;
       if (!local.has(parent)) local.set(parent, new Map());
       setDefinition(local.get(parent), prop, value);
       if (parent.selector.split(',').some(selector => /^(?::root|html)$/i.test(selector.trim()))) {
@@ -104,7 +144,7 @@ function collect(sources) {
         while (scope.type === 'atrule' && scope.name.toLowerCase() === 'layer') scope = scope.parent;
         setDefinition(global, prop, scope === root ? value : null);
       }
-    });
+    }
   }
   return { declarations, global, local, parsedSources, bounded };
 }
@@ -149,9 +189,9 @@ function parseCandidates(sources, theme = [], diagnostics) {
     const selector = parent.selector || '';
     const property = prop.toLowerCase();
     const variable = custom.test(prop);
-    const isFont = property === 'font-family' || variable && typography.test(prop);
+    const isFont = property === 'font-family' || variable && typography.test(prop) && !fontMetric.test(prop);
     const isColor = ['color', 'background', 'background-color', 'border-color'].includes(property)
-      || variable && brandedColor.test(prop);
+      || variable && brandedColor.test(prop) && !socialToken.test(prop);
     if (!isFont && !isColor) continue;
     const resolved = resolveValue(value, name => collected.local.get(parent)?.has(name)
       ? collected.local.get(parent).get(name) : collected.global.get(name));
@@ -171,14 +211,22 @@ function parseCandidates(sources, theme = [], diagnostics) {
       const color = colorValue(resolved);
       if (!color) continue;
       const [role, score] = colorRole(property, selector);
+      const variant = Number(variable && colorVariant.test(property)) * 3;
       const evidence = kind + ' · ' + property.slice(0, 65) + (color.hexWithAlpha ? ' · ' + color.hexWithAlpha : '');
       const neutral = ['#FFFFFF', '#000000'].includes(color.hex) ? 3 : 0;
       add(colors, color.hexWithAlpha || color.hex, { ...color, role, source: { url, evidence } },
-        Math.max(1, score - neutral - (color.hexWithAlpha ? 2 : 0)));
+        Math.max(1, score - neutral - variant - (color.hexWithAlpha ? 3 : 0)));
     }
   }
   const rank = map => [...map.values()].sort((a, b) => b.strongest + b.repetition - a.strongest - a.repetition);
-  const rankedColors = rank(colors), rankedFonts = rank(fonts);
+  const alphaColors = new Set();
+  const rankedColors = rank(colors).filter(({ item }) => {
+    if (!item.hexWithAlpha) return true;
+    if (alphaColors.has(item.hex)) return false;
+    alphaColors.add(item.hex);
+    return true;
+  });
+  const rankedFonts = rank(fonts);
   if (diagnostics) Object.assign(diagnostics, {
     parsedSources: collected.parsedSources,
     declarations: collected.declarations.length,
@@ -190,4 +238,4 @@ function parseCandidates(sources, theme = [], diagnostics) {
   return { colors: top(rankedColors), fonts: top(rankedFonts) };
 }
 
-module.exports = { parseCandidates, MAX_CSS, TOTAL_CSS };
+module.exports = { parseCandidates, MAX_CSS, TOTAL_CSS, completeCssPrefix };

@@ -15,15 +15,16 @@
     restricted: 'Access to public website styles is restricted. Add colors or fonts manually.',
     redirect_rejected: 'The website redirects outside the allowed site. Save its final public address and try again.',
     unsupported_content_type: 'The saved address did not return a webpage. Check the address in Brand Profile.',
-    resource_limit: 'The website is too large to scan. Try a smaller public page.',
+    resource_limit: 'Website discovery reached a scan limit before finding styles. Try another public page or add colors and fonts manually.',
     service: 'Website discovery is temporarily unavailable. Try again.'
   };
 
   function create({ doc, state, current, generation, workspaceId, fetchImpl, t, requestId, save }) {
     let host, operation, status, statusNode, preview, formUrl = '', formType = 'page', pendingFile, candidates;
     let libraryOpen = false, libraryRole = 'heading', editingPalette = false, editingFonts = false, referenceForm = '';
-    let showPaletteErrors = false;
+    let showPaletteErrors = false, renderedRevision;
     const openReferences = new Set();
+    const expandedCandidates = new Set();
     const thumbnails = new Map();
     const sectionStatuses = new Map();
     const editable = () => current() && !state.readOnly && !state.pending && !operation && !state.returning && !state.syncRequired;
@@ -68,8 +69,8 @@
       if (key) control.dataset.kitKey = key;
       return control;
     }
-    function section(key, title) {
-      const panel = node('section', host);
+    function section(parent, key, title) {
+      const panel = node('section', parent);
       panel.dataset.brandVisual = key;
       panel.className = 'brand-kit-panel';
       const heading = node('header', panel);
@@ -159,6 +160,7 @@
     function websiteRequest() {
       if (!editable()) return;
       candidates = null;
+      expandedCandidates.clear();
       void request('discover', {}, payload => {
         const colors = Array.isArray(payload.colors) ? payload.colors.slice(0, 10).filter(kit.discoveryColor) : [];
         const fonts = Array.isArray(payload.fonts) ? payload.fonts.slice(0, 10).filter(kit.discoveryFont) : [];
@@ -170,6 +172,10 @@
           rendering_may_be_required: 'This website may load styles after the page opens. Add colors or fonts manually.'
         };
         candidates = { revision: state.brand.revision, colors, fonts, sourceUrl: kit.publicLink(payload.sourceUrl) };
+        if (payload.outcome === 'historical_evidence') {
+          feedback('Previously reviewed website evidence is available. Review its source before adding it.');
+          return;
+        }
         if (!payload.outcome && (colors.length || fonts.length)) {
           feedback('New suggestions found');
           return;
@@ -178,30 +184,46 @@
         if (colors.length && hasFonts) feedback(payload.diagnostics?.warnings?.length || rejected
           ? 'Colors and fonts found. Some website styles could not be reviewed.'
           : 'Colors and fonts found. Review the suggestions below.');
-        else if (colors.length) feedback('Colors found. No website fonts could be identified.');
-        else if (hasFonts) feedback('Fonts found. No usable website colors were found.');
+        else if (colors.length) feedback(payload.diagnostics?.coverage === 'partial'
+          ? 'Colors found in a partial scan. No website fonts could be identified.'
+          : 'Colors found. No website fonts could be identified.');
+        else if (hasFonts) feedback(payload.diagnostics?.coverage === 'partial'
+          ? 'Fonts found in a partial scan. No usable website colors were found.'
+          : 'Fonts found. No usable website colors were found.');
         else feedback(rejected ? discoveryErrors.service : details[payload.outcome]
+          || (payload.diagnostics?.coverage === 'partial' ? 'The partial scan found no usable styling. Add colors or fonts manually.' : '')
           || 'No usable website styling was found. You can still add colors and fonts manually.');
       }, 'refresh-website');
     }
     function evidence(parent, source) {
       if (!source || !kit.publicLink(source.url)) return;
-      const link = node('a', parent, t('Website evidence') + ' · ' + source.evidence);
+      const link = node('a', parent, t('Website evidence') + ' · ' + t(source.evidence));
       link.href = source.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
     }
     function candidateState(row, saved, selected) {
-      node('span', row, t(saved ? 'Matches saved selection' : selected ? 'In your unsaved changes' : 'Needs review')).className = 'brand-kit-caption';
+      if (saved || selected) node('span', row, t(saved ? 'Matches saved selection' : 'In your unsaved changes')).className = 'brand-kit-caption';
     }
     function candidatesFor(panel, kind) {
       if (!candidates || candidates.revision !== state.brand.revision || !candidates[kind].length) return;
       const list = node('section', panel);
       list.className = 'brand-kit-candidates';
       node('h5', list, t('Review website candidates'));
-      if (candidates.sourceUrl) node('p', list, t('Website scanned') + ' · ' + candidates.sourceUrl).className = 'brand-kit-caption';
+      let additional;
       for (const [index, item] of candidates[kind].entries()) {
-        const row = node('div', list);
+        if (index === 4) {
+          const disclosure = node('details', list);
+          disclosure.open = expandedCandidates.has(kind);
+          disclosure.addEventListener('toggle', () => {
+            if (!disclosure.isConnected) return;
+            if (disclosure.open) expandedCandidates.add(kind); else expandedCandidates.delete(kind);
+          });
+          node('summary', disclosure, t('Show more website candidates'));
+          additional = node('div', disclosure);
+          additional.className = 'brand-kit-more-candidates';
+        }
+        const row = node('div', additional || list);
         row.className = 'brand-kit-candidate';
         const dismiss = () => candidates[kind].splice(index, 1);
         const description = node('div', row);
@@ -218,7 +240,6 @@
           const matches = entry => kit.hex(entry.hex) === color.hex;
           const already = data().palette.some(matches);
           candidateState(description, confirmed()?.palette?.some(matches), already);
-          evidence(description, color.source);
           const include = edit => {
             if (!editable()) return;
             const palette = data().palette;
@@ -252,10 +273,19 @@
           node('strong', description, item.family + ' · ' + t(labels[item.role]));
           const fontStatus = { supported: 'Exact supported font', recognized: 'Recognized font · check availability and license',
             system: 'System fallback', unavailable: 'Website font unavailable' };
-          node('span', description, t(fontStatus[item.status]));
+          const previewFont = match || kit.fontMatch(item.family.replace(/ Variable$/i, ''));
+          if (previewFont) {
+            if (!match) node('span', description, t('Bundled preview · {font}').replace('{font}', previewFont.name)).className = 'brand-kit-caption';
+            const sample = node('p', description, t('A fresh perspective'));
+            sample.className = 'brand-kit-type-sample';
+            setFont(sample, { id: previewFont.id, weight: previewFont.weights[0] }, sample.textContent, node('small', description));
+          }
+          node('span', description, t(fontStatus[item.status])).className = 'brand-kit-caption';
+          const confidence = item.source.evidence === 'Previously reviewed website evidence' ? item.source.evidence
+            : item.score >= 8 ? 'Stronger CSS evidence' : 'Limited CSS evidence';
+          node('span', description, t(confidence)).className = 'brand-kit-caption';
           const matchesRole = font => font.role === item.role && font.id === match?.id;
           candidateState(description, confirmed()?.fonts?.some(matchesRole), data().fonts.some(matchesRole));
-          evidence(description, item.source);
           if (match) {
             let role = item.role;
             const saveChoice = () => {
@@ -277,18 +307,24 @@
           } else button(actions, 'Choose a supported font', () => {
             editingFonts = true;
             libraryOpen = true;
-            draw('font-' + item.role);
+            libraryRole = item.role;
+            draw('font-library');
           }).disabled = !editable();
         }
+        const source = node('details', description);
+        source.className = 'brand-kit-source';
+        node('summary', source, t(item.source.evidence === 'Previously reviewed website evidence' ? item.source.evidence : 'Website evidence'));
+        evidence(source, item.source);
         button(actions, 'Ignore', () => { dismiss(); draw('refresh-website'); }).disabled = !editable();
       }
     }
-    function renderPalette() {
-      const panel = section('colors', 'Brand colors');
+    function renderPalette(parent) {
+      const panel = section(parent, 'colors', 'Brand colors');
       const palette = data().palette;
-      if (!palette.length) node('p', panel, t('No brand colors saved yet'));
+      if (!palette.length) node('p', panel, t('No brand colors saved yet')).className = 'brand-kit-caption';
       const grid = node('div', panel);
       grid.className = 'brand-kit-palette';
+      grid.classList.toggle('is-editing', editingPalette && !state.readOnly);
       palette.forEach((color, index) => {
         const card = node('div', grid);
         card.className = 'brand-kit-color';
@@ -300,8 +336,9 @@
         swatch.style.backgroundColor = kit.hex(color.hex) || '';
         swatch.setAttribute('aria-hidden', 'true');
         if (state.readOnly || !editingPalette) {
-          node('strong', card, color.label || t(labels[color.role]));
-          node('span', card, (color.label ? t(labels[color.role]) + ' · ' : '') + color.hex).className = 'brand-kit-caption';
+          card.setAttribute('role', 'img');
+          card.setAttribute('aria-label', [color.label, t(labels[color.role]), color.hex].filter(Boolean).join(' · '));
+          if (color.label) node('span', card, color.label).className = 'brand-kit-caption';
           return;
         }
         let touched = false;
@@ -368,7 +405,10 @@
           control.textContent = offset < 0 ? '↑' : '↓';
           control.disabled = target < 0 || target >= palette.length;
         }
-        button(actions, 'Remove color', () => itemChange('palette', index, null, true, 'add-color'));
+        button(actions, 'Remove color', () => {
+          if (palette.length === 1) editingPalette = false;
+          itemChange('palette', index, null, true, 'add-color');
+        });
       });
       if (!state.readOnly) {
         const actions = node('div', panel);
@@ -377,7 +417,6 @@
           editingPalette = !editingPalette;
           draw('edit-palette');
         }, 'edit-palette');
-        if (!palette.length && savedWebsite()) button(actions, 'Discover from website', websiteRequest, 'discover-empty-palette');
         button(actions, 'Add color', () => {
           editingPalette = true;
           showPaletteErrors = false;
@@ -436,14 +475,14 @@
       }
       doc.fonts.load(declaration, text || 'Aa').then(loaded => settle(loaded.length > 0), () => settle(false));
     }
-    function renderTypography() {
-      const panel = section('typography', 'Typography');
+    function renderTypography(parent) {
+      const panel = section(parent, 'typography', 'Typography');
       const roles = node('div', panel);
       roles.className = 'brand-kit-fonts';
       for (const role of kit.FONT_ROLES) {
         const selected = data().fonts.find(item => item.role === role);
         const font = selected && kit.font(selected.id);
-        if (role === 'display' && !font && !editingFonts) continue;
+        if (!font && !editingFonts) continue;
         const card = node('div', roles);
         card.dataset.fontRole = role;
         card.className = 'brand-kit-font';
@@ -466,6 +505,7 @@
           evidence(card, selected.source);
         }
       }
+      if (!data().fonts.length && !editingFonts) node('p', panel, t('No brand fonts saved yet')).className = 'brand-kit-caption';
       if (!state.readOnly) {
         button(panel, editingFonts ? 'Done changing fonts' : 'Change fonts', () => {
           editingFonts = !editingFonts;
@@ -476,7 +516,7 @@
           library.dataset.disclosure = 'brand-kit-font-library';
           library.open = libraryOpen;
           library.addEventListener('toggle', () => { if (library.isConnected) libraryOpen = library.open; });
-          node('summary', library, t('Browse font library'));
+          node('summary', library, t('Browse font library')).dataset.kitKey = 'font-library';
           field(library, 'Assign font to', libraryRole, value => { libraryRole = value; }, {
             choices: kit.FONT_ROLES.map(role => [role, labels[role]])
           });
@@ -529,10 +569,10 @@
         }, 'reference-title-' + id);
       } catch { if (current()) feedback('The image could not be read. Choose the file again.'); }
     }
-    function renderReferences() {
-      const panel = section('references', 'Visual references');
+    function renderReferences(parent) {
+      const panel = section(parent, 'references', 'Visual references');
       const references = data().references;
-      if (!references.length) node('p', panel, t('No visual references yet.'));
+      if (!references.length) node('p', panel, t('No visual references yet.')).className = 'brand-kit-caption';
       const gallery = node('div', panel);
       gallery.className = 'brand-kit-gallery';
       for (const [index, item] of references.entries()) {
@@ -660,10 +700,13 @@
       setFont(preview.body, fonts.find(item => item.role === 'body'), preview.body.textContent);
       setFont(preview.display, fonts.find(item => item.role === 'display'), preview.display.textContent);
       preview.badge.textContent = t(dirty() ? 'Unsaved changes' : kit.valid(confirmed()) ? 'Confirmed Brand Kit' : 'Sample preview');
-      if (preview.save) preview.save.disabled = !dirty() || !editable();
+      if (preview.save) {
+        preview.save.hidden = !dirty();
+        preview.save.disabled = !dirty() || !editable();
+      }
     }
-    function renderPreview() {
-      const panel = section('preview', 'Visual identity preview');
+    function renderPreview(parent) {
+      const panel = section(parent, 'preview', 'Visual identity preview');
       const badge = node('p', panel);
       badge.className = 'brand-kit-caption';
       const card = node('div', panel);
@@ -695,6 +738,11 @@
       if (!host?.isConnected || !current()) return;
       host.replaceChildren();
       sectionStatuses.clear();
+      if (renderedRevision !== state.brand.revision && !dirty()) {
+        editingPalette = false;
+        editingFonts = false;
+      }
+      renderedRevision = state.brand.revision;
       if (candidates && candidates.revision !== state.brand.revision) {
         candidates = null;
         status = '';
@@ -705,20 +753,26 @@
         const website = savedWebsite();
         const description = node('div', toolbar);
         description.className = 'brand-kit-website';
-        if (website) {
-          node('strong', description, website);
-          node('p', description, t('Search the saved website for colors and typography.')).className = 'brand-kit-caption';
-        } else node('p', description, t('Save a website in Brand Profile to discover its styling.')).className = 'brand-kit-caption';
-        button(toolbar, 'Refresh from website', websiteRequest, 'refresh-website').disabled = !website;
+        if (candidates?.sourceUrl) node('p', description, t('Website scanned') + ' · ' + candidates.sourceUrl).className = 'brand-kit-caption';
+        else if (website) node('strong', description, website);
+        else node('p', description, t('Save a website in Brand Profile to discover its styling.')).className = 'brand-kit-caption';
+        button(toolbar, 'Discover brand colors & fonts', websiteRequest, 'refresh-website', true).disabled = !website;
         statusNode = node('p', toolbar, t(status || ''));
         statusNode.className = 'brand-kit-status';
         statusNode.setAttribute('role', 'status');
-
+        if (operation) {
+          const progress = node('progress', toolbar);
+          progress.setAttribute('aria-label', t(status));
+        }
       }
-      renderPalette();
-      renderTypography();
-      renderReferences();
-      renderPreview();
+      const layout = node('div', host);
+      layout.className = 'brand-kit-layout';
+      const identity = node('div', layout);
+      identity.className = 'brand-kit-identity';
+      renderPalette(identity);
+      renderTypography(identity);
+      renderPreview(layout);
+      renderReferences(layout);
       if (!editable() && !state.readOnly) {
         for (const control of host.querySelectorAll('input,button,select')) control.disabled = true;
       }
@@ -734,7 +788,7 @@
       attach(element) { host = element; draw(); },
       discover() { websiteRequest(); },
       invalidate() { operation?.abort(); operation = null; thumbnails.clear(); host = null; pendingFile = null; },
-      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; showPaletteErrors = false; openReferences.clear(); thumbnails.clear(); }
+      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; showPaletteErrors = false; expandedCandidates.clear(); openReferences.clear(); thumbnails.clear(); }
     };
   }
   root.FunklixBrandKit = { create };

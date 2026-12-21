@@ -3,12 +3,13 @@
 const dns = require('node:dns').promises;
 const { setTimeout: delay } = require('node:timers/promises');
 const kit = require('../brand-kit-contract');
+const enrichment = require('../brand-enrichment-contract');
 const { attribute, readTag, decodeEntities } = require('./_html-text-extractor');
 const { robotsPolicy } = require('./_brand-domain-research');
-const { retrieveWebsiteText, WebsiteRetrievalError } = require('./_website-retrieval');
+const { retrieveWebsiteText, WebsiteRetrievalError, responseSize } = require('./_website-retrieval');
 const { retrievePublicImage } = require('./_website-image-retrieval');
 const { validateWebsiteUrl, isPublicAddress, resolvePublicAddresses, WebsitePolicyError } = require('./_website-url-policy');
-const { parseCandidates, MAX_CSS, TOTAL_CSS } = require('./_brand-kit-css');
+const { parseCandidates, MAX_CSS, TOTAL_CSS, completeCssPrefix } = require('./_brand-kit-css');
 
 const MAX_STYLESHEETS = 6;
 const MAX_EXTERNAL = 2;
@@ -18,6 +19,7 @@ const bounded = { timeoutMs: 4800, maxRedirects: 3, maxResponseBytes: MAX_DOCUME
 const evidenceUrl = value => {
   const url = new URL(value);
   url.search = '';
+  url.hash = '';
   return url.href;
 };
 function safeUrl(input) {
@@ -59,11 +61,12 @@ async function permitted(url, deps, signal, discovery = false) {
   if (!discovery && !allowed(url)) throw Object.assign(new Error('robots_disallowed'), { code: 'robots_disallowed' });
   return { ...options, isAllowed: allowed, delay: policy.delay };
 }
-function htmlStyles(html) {
+function htmlStyles(html, partial = false) {
   const styles = [], links = [], theme = [];
   const lower = html.toLowerCase();
   let title = '', thumbnail = '', restricted = false, scripts = false, base = '';
-  for (let cursor = 0, count = 0; cursor < html.length && count < 7000; count++) {
+  let cursor = 0, count = 0, bounded = false;
+  for (; cursor < html.length && count < 7000; count++) {
     const start = html.indexOf('<', cursor);
     if (start < 0) break;
     if (html.startsWith('<!--', start)) {
@@ -73,26 +76,37 @@ function htmlStyles(html) {
     }
     const tag = readTag(html, start);
     cursor = tag.end;
+    if (partial && tag.raw.length !== cursor - start - 2) break;
     const name = tag.raw.match(/^\s*([\w-]+)/)?.[1]?.toLowerCase();
     if (name === 'script') scripts = true;
     if (['script', 'style', 'title', 'template', 'noscript'].includes(name)) {
       const end = lower.indexOf('</' + name, cursor);
       const content = html.slice(cursor, end < 0 ? html.length : end);
-      if (name === 'style' && styles.length < 24) styles.push(content.slice(0, MAX_CSS));
+      if (name === 'style') {
+        bounded ||= styles.length >= 24 || content.length > MAX_CSS;
+        if (styles.length < 24) {
+          const prefix = content.slice(0, MAX_CSS);
+          styles.push((partial && end < 0) || prefix.length < content.length ? completeCssPrefix(prefix) : prefix);
+        }
+      }
       if (name === 'title' && !title) title = content.slice(0, 240);
       cursor = end < 0 ? html.length : end;
     }
     if (!name) continue;
     const inline = attribute(tag.raw, 'style');
-    if (inline && styles.length < 40) styles.push(`${name} { ${inline.slice(0, 2000)} }`);
+    if (inline) {
+      bounded ||= inline.length > 2000 || styles.length >= 40;
+      if (styles.length < 40) styles.push(`${name} { ${inline.length > 2000 ? completeCssPrefix(inline.slice(0, 2000)) : inline} }`);
+    }
     if (name === 'base' && !base) base = attribute(tag.raw, 'href');
-    if (name === 'link' && links.length < 48) {
+    if (name === 'link') {
       const rel = attribute(tag.raw, 'rel').toLowerCase().split(/\s+/);
       const preload = rel.includes('preload') && attribute(tag.raw, 'as').toLowerCase() === 'style';
       const stylesheet = rel.includes('stylesheet') && !rel.includes('alternate');
       const media = attribute(tag.raw, 'media').toLowerCase();
       if ((stylesheet || preload) && !/^print(?:\s|$)/.test(media)) {
-        links.push({ href: attribute(tag.raw, 'href'), preload: !stylesheet, media });
+        if (links.length < 48) links.push({ href: attribute(tag.raw, 'href'), preload: !stylesheet, media });
+        else bounded = true;
       }
     }
     if (name !== 'meta') continue;
@@ -103,7 +117,7 @@ function htmlStyles(html) {
     if (['og:image', 'og:image:secure_url', 'twitter:image'].includes(key) && !thumbnail) thumbnail = content;
     if (['robots','funklix-website-text'].includes(key) && /(?:^|[\s,])(?:none|noimageindex)(?:$|[\s,])/i.test(content)) restricted = true;
   }
-  return { styles, links, theme, scripts, base, title: decodeEntities(title).replace(/[\x00-\x1f\x7f<>]/g, ' ').trim().slice(0, 100), thumbnail, restricted };
+  return { styles, links, theme, scripts, base, bounded: bounded || count >= 7000, title: decodeEntities(title).replace(/[\x00-\x1f\x7f<>]/g, ' ').trim().slice(0, 100), thumbnail, restricted };
 }
 function discoveryIssue(error, stage, signal) {
   const code = error?.code;
@@ -125,7 +139,21 @@ function discoveryIssue(error, stage, signal) {
   const failureStage = code === 'dns_failed' || error?.diagnostics?.stage === 'dns_validation' ? 'dns_resolution'
     : category === 'unsupported_content_type' ? 'content_type_validation'
       : (redirect && stage !== 'robots_policy') || category === 'redirect_rejected' ? 'redirect_handling' : stage;
-  return { stage: failureStage, category, ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {}) };
+  const sizeIssue = category === 'resource_limit' ? {
+    code,
+    resourceType: stage === 'robots_policy' ? 'robots' : stage === 'stylesheet_retrieval' ? 'stylesheet' : 'html',
+    retrievalStage: error?.diagnostics?.stage,
+    ...responseSize(error?.diagnostics)
+  } : {};
+  return { stage: failureStage, category, ...sizeIssue, ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {}) };
+}
+
+function prefixIssue(response, stage, resourceType, evidenceSourcesBefore) {
+  return {
+    stage, resourceType, category: 'resource_limit', code: response.limitCode,
+    retrievalStage: response.stage, ...responseSize(response), evidenceSourcesBefore,
+    prefixRetained: true
+  };
 }
 
 function stylesheetLinks(links, base, origin) {
@@ -169,7 +197,7 @@ async function discover(input, deps = {}, parentSignal) {
     stage = 'html_retrieval';
     const site = url.hostname.replace(/^www\./, '');
     page = await retrieve(url.href, { ...options, includeHtml: true, allowEmpty: true,
-      includeResponseMetadata: true,
+      includeResponseMetadata: true, visualPrefix: true,
       isAllowed: target => !!pagePolicies.get(target.origin)?.isAllowed(target),
       async beforeRedirect(target) {
         if (!kit.publicLink(target.href) || target.hostname.replace(/^www\./, '') !== site) {
@@ -187,11 +215,14 @@ async function discover(input, deps = {}, parentSignal) {
     });
     diagnostics.pageResponse = page.internalResponse;
     stage = 'html_parsing';
-    pageStyles = htmlStyles(page.internalHtml);
+    pageStyles = htmlStyles(page.internalHtml, !!page.internalResponse?.limitCode);
+    if (page.internalResponse?.limitCode) warnings.push(prefixIssue(page.internalResponse, 'html_retrieval', 'html', 0));
+    if (pageStyles.bounded) warnings.push({ stage, category: 'resource_limit', code: 'html_parse_budget' });
     diagnostics.inlineStyles = pageStyles.styles.length;
     diagnostics.themeColors = pageStyles.theme.length;
   } catch (error) {
     error.discoveryIssue = discoveryIssue(error, stage, signal);
+    if (error.discoveryIssue.category === 'resource_limit') error.discoveryIssue.evidenceSourcesBefore = 0;
     throw error;
   }
 
@@ -208,6 +239,8 @@ async function discover(input, deps = {}, parentSignal) {
   diagnostics.stylesheetHosts = [...new Set(stylesheets.map(({ url }) => url.hostname))].slice(0, 12);
   let remaining = TOTAL_CSS - sources.reduce((sum, { css }) => sum + Buffer.byteLength(css), 0);
   let external = 0;
+  const attempted = new Set();
+  const evidenceSources = () => sources.length + theme.length;
   const retrieved = new Set();
 
   async function scanSheets(sheets) {
@@ -215,6 +248,7 @@ async function discover(input, deps = {}, parentSignal) {
       if (diagnostics.stylesheetAttempts >= MAX_STYLESHEETS || remaining <= 0 || signal.aborted) break;
       if (retrieved.has(sheet.href)) continue;
       if (!sameOrigin && external++ >= MAX_EXTERNAL) break;
+      attempted.add(sheet.href);
       diagnostics.stylesheetAttempts++;
       let stage = 'robots_policy';
       try {
@@ -224,15 +258,20 @@ async function discover(input, deps = {}, parentSignal) {
         stage = 'stylesheet_retrieval';
         const bytes = Math.min(remaining, MAX_CSS);
         const result = await retrieve(sheet.href, { ...options, documentType: 'stylesheet', timeoutMs: 2100,
-          maxResponseBytes: bytes, maxDecompressedBytes: bytes,
+          maxResponseBytes: bytes, maxDecompressedBytes: bytes, visualPrefix: true, includeResponseMetadata: true,
           isAllowed: target => options.isAllowed(target)
         });
-        remaining -= Buffer.byteLength(result.internalDocument);
+        const response = result.internalResponse;
+        const partial = !!response?.limitCode;
+        if (partial) warnings.push(prefixIssue(response, stage, 'stylesheet', evidenceSources()));
+        remaining -= Math.min(bytes, response?.decompressedBytes ?? Buffer.byteLength(result.internalDocument));
         retrieved.add(result.source.url);
         diagnostics.stylesheetResponses++;
-        sources.push({ css: result.internalDocument, url: evidenceUrl(result.source.url), kind: 'CSS' });
+        sources.push({ css: result.internalDocument, url: evidenceUrl(result.source.url), kind: 'CSS', partial });
       } catch (error) {
-        warnings.push(discoveryIssue(error, stage, signal));
+        const issue = discoveryIssue(error, stage, signal);
+        if (issue.category === 'resource_limit') issue.evidenceSourcesBefore = evidenceSources();
+        warnings.push(issue);
       }
     }
   }
@@ -248,10 +287,15 @@ async function discover(input, deps = {}, parentSignal) {
   if (signal.aborted && !warnings.some(warning => warning.category === 'timeout')) {
     warnings.push({ stage: 'stylesheet_retrieval', category: 'timeout' });
   }
-  if (diagnostics.bounded || remaining <= 0) warnings.push({ stage: 'css_parsing', category: 'resource_limit' });
+  parentSignal?.throwIfAborted();
+  const omitted = stylesheets.filter(({ url }) => !attempted.has(url.href) && !retrieved.has(url.href)).length;
+  diagnostics.stylesheetOmissions = omitted;
+  if (omitted) warnings.push({ stage: 'stylesheet_selection', category: 'resource_limit', code: 'stylesheet_scope', omitted });
+  if (diagnostics.bounded) warnings.push({ stage: 'css_parsing', category: 'resource_limit', code: 'css_parse_budget' });
+  diagnostics.coverage = warnings.length ? 'partial' : 'all_selected_resources';
   const { colors, fonts } = findings;
   const fontsFound = fonts.some(font => font.status !== 'system');
-  const outcome = colors.length && fontsFound ? 'complete'
+  const outcome = colors.length && fontsFound ? warnings.length ? 'colors_and_fonts_partial' : 'complete'
     : colors.length ? 'colors_only' : fontsFound ? 'fonts_only'
       : warnings.find(warning => warning.category === 'restricted') ? 'restricted'
         : warnings.find(warning => warning.category === 'timeout') ? 'timeout'
@@ -259,6 +303,50 @@ async function discover(input, deps = {}, parentSignal) {
             : pageStyles.scripts && !diagnostics.declarations ? 'rendering_may_be_required' : 'no_candidates';
   return { ...findings, sourceUrl: pageUrl, outcome, diagnostics };
 }
+const REVIEWED_EVIDENCE = 'Previously reviewed website evidence';
+
+function withReviewedEvidence(result, core) {
+  const wantsColors = !result.colors.length;
+  const wantsFonts = !result.fonts.some(font => font.status !== 'system');
+  if ((!wantsColors && !wantsFonts) || result.outcome === 'restricted' || result.outcome === 'timeout') return result;
+  const ledger = core?.[enrichment.KEY];
+  if (ledger?.version !== enrichment.VERSION) return result;
+  const record = enrichment.acceptedRecord(ledger.fields?.brandAssets);
+  if (record?.classification !== 'website_supported' || record.userEdited || !Array.isArray(record.evidence)) return result;
+
+  const sameSite = url => new URL(url).hostname.replace(/^www\./, '');
+  const host = sameSite(result.sourceUrl);
+  const claims = record.evidence.slice(0, 10).flatMap(entry => {
+    const link = kit.publicLink(entry?.url);
+    if (!link || sameSite(link) !== host || entry.origin !== 'brand-domain-research/v1' || entry.classification !== 'website_supported'
+      || typeof entry.excerpt !== 'string' || entry.excerpt.length > 300) return [];
+    return [{ excerpt: entry.excerpt, source: { url: evidenceUrl(link), evidence: REVIEWED_EVIDENCE } }];
+  });
+  const retainedColors = record.value?.colors;
+  const currentColors = core.brandAssets?.colors;
+  const colors = [];
+  if (wantsColors && Array.isArray(retainedColors) && Array.isArray(currentColors)) {
+    const saved = new Set(currentColors.slice(0, 100).map(kit.hex));
+    for (const claim of claims) {
+      for (const token of claim.excerpt.match(/#[\da-f]{3}(?:[\da-f]{3})?\b/gi) || []) {
+        const hex = kit.hex(token);
+        if (!saved.has(hex) || !retainedColors.slice(0, 100).some(value => kit.hex(value) === hex)
+          || colors.some(candidate => candidate.hex === hex)) continue;
+        colors.push({ hex, role: 'additional', source: claim.source, score: 1 });
+        if (colors.length === 10) break;
+      }
+      if (colors.length === 10) break;
+    }
+  }
+  const typography = record.value?.typography;
+  const font = typeof typography === 'string' && typography === core.brandAssets?.typography && kit.fontMatch(typography.trim());
+  const claim = wantsFonts && font && claims.find(({ excerpt }) => excerpt.trim().toLowerCase() === typography.trim().toLowerCase());
+  if (!colors.length && !claim) return result;
+  return { ...result, outcome: 'historical_evidence',
+    colors: colors.length ? colors : result.colors,
+    fonts: claim ? [{ family: font.name, fontId: font.id, status: 'supported', role: 'body', source: claim.source, score: 1 }] : result.fonts };
+}
+
 async function reference(input, type, deps = {}, signal) {
   const url = safeUrl(input);
   const lookup = deps.lookup || publicLookup;
@@ -289,4 +377,4 @@ async function reference(input, type, deps = {}, signal) {
   } catch { signal?.throwIfAborted(); }
   return { url: url.href, title, thumbnail };
 }
-module.exports = { discover, reference, parseCandidates, htmlStyles, safeUrl, discoveryIssue };
+module.exports = { discover, withReviewedEvidence, reference, parseCandidates, htmlStyles, safeUrl, discoveryIssue };
