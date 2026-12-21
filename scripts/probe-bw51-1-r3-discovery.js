@@ -14,6 +14,16 @@ const safeUrl = input => {
   return url.origin + url.pathname;
 };
 
+function report(data) {
+  console.log(JSON.stringify(data, null, 2));
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  const { resources, ...result } = data;
+  for (const [type, value] of [['result', result], ...resources.map(value => ['resource', value])]) {
+    const message = JSON.stringify(value).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log(`::notice title=TLDR ${type}::${message}`);
+  }
+}
+
 async function run() {
   const resources = [];
   const isAllowed = url => allowed.has(url.origin);
@@ -42,10 +52,10 @@ async function run() {
       }
     });
     const usable = result.colors.length > 0 && result.fonts.some(font => font.status !== 'system');
-    console.log(JSON.stringify({ baseline: !!baseline, usable, resources, ...result }, null, 2));
+    report({ baseline: !!baseline, usable, resources, ...result });
     if (!usable && !baseline) process.exitCode = 1;
   } catch (error) {
-    console.log(JSON.stringify({ baseline: !!baseline, usable: false, resources, issue: error.discoveryIssue }, null, 2));
+    report({ baseline: !!baseline, usable: false, resources, issue: error.discoveryIssue });
     if (!baseline) process.exitCode = 1;
   }
 }
