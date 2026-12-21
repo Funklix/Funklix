@@ -57,3 +57,5 @@ Run the deterministic API and real-app Chromium fixture with `npm run check:bw51
 | Restricted styles in dark mode | [Dark mode error](bw51-1-r2-website-visual-discovery/08-fixture-restricted-dark-mode.png) |
 
 Runtime Boot Safety includes the dedicated deterministic and Chromium suite in both PostgreSQL jobs. Its R2 artifacts retain the fixture screenshots, including the native 200% zoom run.
+
+The initial hosted run stopped at the exact package inventory assertion because the CSS parser and converter were new. The dependency checks now enumerate their pinned versions where the inventory is versioned, and the historical test pins cover those revised inventories. Local checks passed for the session, Workspace schema, compact bar, Canvas toolbar and backfill boundaries, plus website URL policy, retrieval, retrieval diagnostics and HTML extraction.

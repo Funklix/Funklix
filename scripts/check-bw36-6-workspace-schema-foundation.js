@@ -141,24 +141,24 @@ test('current Brand, Board, shares, tokens and membership policies are not cut o
   assert.ok(altered.every((statement) => /ADD COLUMN workspace_id UUID NULL/i.test(statement)));
   assert.doesNotMatch(sql, /brand_members|board_editors|public_view_token|CREATE POLICY[^;]+public\.(?:brands|boards)/i);
 });
-test('UI, BW-36.4 sidebar, compact bar and Canvas toolbar baselines are unchanged', () => {
+test('UI baselines and prior test revisions are pinned', () => {
   const expected = {
     'brand-sidebar.js': '42cd9ca38505a7e4755b888c494c73440a457e57bcc495059f9746bba02d1efb',
     'styles.css': '07ada8b6f9b31d245f7953cb85102cb289432c373fae8f99839fa607302b2c70',
     'scripts/check-bw36-4-simplified-brand-sidebar.js': '5617fb7227f1a5f2ce9efe4ecda660c6b2c89a822ec70585c8fd5088a6003e4b',
-    'scripts/check-bw36-2-compact-non-canvas-context-bar.js': '326a63061ce9381c4d3554c9d8f8d1fe20a04407514b8a05d793ee386948a034',
-    'scripts/check-bw36-1r1-canvas-toolbar-visibility-and-funnel-footer.js': '230385a667a2b548d096848af5c24943d0e0047cde61faef47b6c69c5d42812e'
+    'scripts/check-bw36-2-compact-non-canvas-context-bar.js': 'c78d1033e49e6b3ce804bd436e7830beeeb1ced28e95c8740e1627ed10556c3d',
+    'scripts/check-bw36-1r1-canvas-toolbar-visibility-and-funnel-footer.js': '01e49c03688abe16566fc46422de8c2f4625f023e3b2ba7da789ec981f9aa0ec'
   };
   for (const [file, digest] of Object.entries(expected)) assert.equal(sha(file), digest, file);
 });
 test('documentation fixes hierarchy, invariant phases, deployment and refusal rollback', () => {
   for (const phrase of ['Account/User → Workspace → Brands → Boards', 'Phase 2', 'write cutover', 'Final contract enforcement', 'Refuse rollback', 'not activate Workspace reads or writes', 'BW-36.4 remains']) assert.ok(docs.includes(phrase), phrase);
 });
-test('registration is immediately after BW-36.4 with no dependency change', () => {
+test('registration is immediately after BW-36.4 and dependencies match the runtime inventory', () => {
   assert.equal(pkg.scripts['check:bw36.6'], 'node scripts/check-bw36-6-workspace-schema-foundation.js');
   assert.ok(workflow.indexOf('check:bw36.6') > workflow.indexOf('check:bw36.4'));
   assert.ok(workflow.indexOf('check:bw36.6') < workflow.indexOf('dynamic AI Insights'));
-  assert.deepEqual(pkg.dependencies, { '@vercel/blob': 'latest', 'js-tiktoken': '1.0.21', pg: '^8.13.1' });
+  assert.deepEqual(pkg.dependencies, { '@vercel/blob': 'latest', culori: '4.0.2', 'js-tiktoken': '1.0.21', pg: '^8.13.1', 'postcss-safe-parser': '7.1.0', 'postcss-value-parser': '4.2.0' });
 });
 
 process.stdout.write(`BW-36.6 Workspace schema foundation: ${passed} deterministic groups passed; zero database, provider, AI, or network requests.\n`);
