@@ -737,71 +737,74 @@
       const proposed = candidates?.recommendation;
       if (!proposed || candidates.dismissed || (!candidates.colors.length && !candidates.fonts.length)) return;
       const plan = recommendations.plan(proposed, data(), recommendations.coreKit(state.brand.brand_core), replacements);
-      const panel = section(parent, 'recommendation', 'Your recommended Brand Kit ✨');
+      const hasProposal = proposed.palette.length > 0 || proposed.fonts.length > 0;
+      const panel = section(parent, 'recommendation', hasProposal ? 'Your recommended Brand Kit ✨' : 'Website styling review');
       panel.classList.add('brand-kit-recommendation');
       const heading = panel.querySelector('h4');
       heading.id = 'brand-kit-recommendation-title';
       panel.setAttribute('aria-labelledby', heading.id);
-      const visual = node('div', panel);
-      visual.className = 'brand-kit-recommendation-visual';
-      if (proposed.palette.length || plan.next.palette.length) {
-        const palette = node('ul', visual);
-        palette.className = 'brand-kit-recommendation-palette';
-        palette.setAttribute('role', 'list');
-        palette.setAttribute('aria-label', t('Recommended color palette'));
-        const listed = new Set();
-        for (const entry of [...proposed.palette.map(item => item.value), ...plan.next.palette]) {
-          if (!kit.hex(entry.hex) || listed.has(entry.hex) || listed.size >= 8) continue;
-          listed.add(entry.hex);
-          const item = node('li', palette);
-          const swatch = node('span', item);
-          swatch.className = 'brand-kit-swatch';
-          swatch.style.backgroundColor = entry.hex;
-          swatch.setAttribute('aria-hidden', 'true');
-          node('strong', item, t(labels[entry.role]));
-          node('span', item, entry.hex).className = 'brand-kit-caption';
+      if (hasProposal) {
+        const visual = node('div', panel);
+        visual.className = 'brand-kit-recommendation-visual';
+        if (proposed.palette.length || plan.next.palette.length) {
+          const palette = node('ul', visual);
+          palette.className = 'brand-kit-recommendation-palette';
+          palette.setAttribute('role', 'list');
+          palette.setAttribute('aria-label', t('Recommended color palette'));
+          const listed = new Set();
+          for (const entry of [...proposed.palette.map(item => item.value), ...plan.next.palette]) {
+            if (!kit.hex(entry.hex) || listed.has(entry.hex) || listed.size >= 8) continue;
+            listed.add(entry.hex);
+            const item = node('li', palette);
+            const swatch = node('span', item);
+            swatch.className = 'brand-kit-swatch';
+            swatch.style.backgroundColor = entry.hex;
+            swatch.setAttribute('aria-hidden', 'true');
+            node('strong', item, t(labels[entry.role]));
+            node('span', item, entry.hex).className = 'brand-kit-caption';
+          }
         }
-      }
-      const sample = node('div', visual);
-      sample.className = 'brand-kit-sample';
-      const role = name => kit.hex(plan.next.palette.find(color => color.role === name)?.hex);
-      const safeContrast = plan.contrast >= recommendations.minimumContrast;
-      if (safeContrast) {
-        sample.style.setProperty('--kit-background', plan.background);
-        sample.style.setProperty('--kit-text', plan.text);
-      }
-      sample.style.setProperty('--kit-primary', role('primary') || role('accent') || '');
-      sample.style.setProperty('--kit-accent', role('accent') || '');
-      const brand = node('p', sample, state.brand.name);
-      brand.className = 'brand-kit-sample-brand';
-      const title = node('p', sample, t('A fresh perspective'));
-      title.className = 'brand-kit-sample-heading';
-      const body = node('p', sample, t('Bring your ideas into focus. Share the moments that matter.'));
-      body.className = 'brand-kit-sample-body';
-      const fontStatus = node('small', sample);
-      const previewFonts = plan.next.fonts;
-      setFont(brand, previewFonts.find(font => font.role === 'display'), brand.textContent);
-      setFont(title, previewFonts.find(font => font.role === 'heading'), title.textContent, fontStatus);
-      setFont(body, previewFonts.find(font => font.role === 'body'), body.textContent, node('small', sample));
-      const pairing = previewFonts.filter(font => font.role !== 'display')
-        .map(font => t(labels[font.role]) + ' · ' + description(font)).join(' / ');
-      if (pairing) node('p', visual, pairing).className = 'brand-kit-caption';
-      if (plan.contrast !== null) {
-        const result = t('Text contrast') + ' · ' + plan.contrast.toFixed(2) + ':1 · '
-          + t(safeContrast ? 'Meets WCAG AA for normal text' : 'Below WCAG AA for normal text');
-        node('p', visual, result).className = 'brand-kit-caption';
-        if (plan.alternative) {
-          const line = node('p', visual, t('Website text alternative with sufficient contrast: {hex}').replace('{hex}', plan.alternative.hex));
-          line.className = 'brand-kit-caption';
-          evidence(line, plan.alternative.source);
+        const sample = node('div', visual);
+        sample.className = 'brand-kit-sample';
+        const role = name => kit.hex(plan.next.palette.find(color => color.role === name)?.hex);
+        const safeContrast = plan.contrast >= recommendations.minimumContrast;
+        if (safeContrast) {
+          sample.style.setProperty('--kit-background', plan.background);
+          sample.style.setProperty('--kit-text', plan.text);
         }
+        sample.style.setProperty('--kit-primary', role('primary') || role('accent') || '');
+        sample.style.setProperty('--kit-accent', role('accent') || '');
+        const brand = node('p', sample, state.brand.name);
+        brand.className = 'brand-kit-sample-brand';
+        const title = node('p', sample, t('A fresh perspective'));
+        title.className = 'brand-kit-sample-heading';
+        const body = node('p', sample, t('Bring your ideas into focus. Share the moments that matter.'));
+        body.className = 'brand-kit-sample-body';
+        const fontStatus = node('small', sample);
+        const previewFonts = plan.next.fonts;
+        setFont(brand, previewFonts.find(font => font.role === 'display'), brand.textContent);
+        setFont(title, previewFonts.find(font => font.role === 'heading'), title.textContent, fontStatus);
+        setFont(body, previewFonts.find(font => font.role === 'body'), body.textContent, node('small', sample));
+        const pairing = previewFonts.filter(font => font.role !== 'display')
+          .map(font => t(labels[font.role]) + ' · ' + description(font)).join(' / ');
+        if (pairing) node('p', visual, pairing).className = 'brand-kit-caption';
+        if (plan.contrast !== null) {
+          const result = t('Text contrast') + ' · ' + plan.contrast.toFixed(2) + ':1 · '
+            + t(safeContrast ? 'Meets WCAG AA for normal text' : 'Below WCAG AA for normal text');
+          node('p', visual, result).className = 'brand-kit-caption';
+          if (plan.alternative) {
+            const line = node('p', visual, t('Website text alternative with sufficient contrast: {hex}').replace('{hex}', plan.alternative.hex));
+            line.className = 'brand-kit-caption';
+            evidence(line, plan.alternative.source);
+          }
+        }
+        if (!safeContrast) node('p', visual, t('The sample uses interface colors until an accessible text and background pair is selected.')).className = 'brand-kit-caption';
+        if (!['heading', 'body'].every(role => previewFonts.some(font => font.role === role))) {
+          node('p', visual, t('The sample uses the interface font for unassigned roles.')).className = 'brand-kit-caption';
+        }
+        node('p', panel, t('We found a visual direction for your brand. Review it, customize it or use the recommendation.'))
+          .className = 'brand-kit-caption';
       }
-      if (!safeContrast) node('p', visual, t('The sample uses interface colors until an accessible text and background pair is selected.')).className = 'brand-kit-caption';
-      if (!['heading', 'body'].every(role => previewFonts.some(font => font.role === role))) {
-        node('p', visual, t('The sample uses the interface font for unassigned roles.')).className = 'brand-kit-caption';
-      }
-      node('p', panel, t('We found a visual direction for your brand. Review it, customize it or use the recommendation.'))
-        .className = 'brand-kit-caption';
       if (candidates.partial) node('p', panel, t('The scan covered only part of the website styling.')).className = 'brand-kit-caption';
       if (!proposed.palette.length) node('p', panel, t('No reliable color choices were found. You can edit the palette below.')).className = 'brand-kit-caption';
       if (proposed.fonts.length < 2) node('p', panel, t('Website evidence could not support a complete font pairing. Choose any missing font manually.')).className = 'brand-kit-caption';
@@ -847,7 +850,7 @@
       const actions = node('div', panel);
       actions.className = 'brand-kit-actions';
       const stale = staleSections().length > 0;
-      button(actions, 'Use recommended Brand Kit', () => adopt(plan, false), 'use-recommended-kit', true).disabled = !plan.changed || stale;
+      if (hasProposal) button(actions, 'Use recommended Brand Kit', () => adopt(plan, false), 'use-recommended-kit', true).disabled = !plan.changed || stale;
       button(actions, 'Customize', () => adopt(plan, true), 'customize-recommended-kit').disabled = stale;
       button(actions, 'Keep current', () => {
         candidates = null;

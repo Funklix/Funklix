@@ -462,3 +462,13 @@
 @media (forced-colors: active) {
   .brand-kit-recommendation-comparison li { border-color: CanvasText; }
 }
+.brand-kit-recommendation .fk-btn-primary:disabled {
+  color: var(--fk-color-text-secondary);
+  background: var(--fk-color-surface-secondary);
+  border-color: var(--fk-color-border-default);
+  opacity: 1;
+}
+@container (max-width: 24rem) {
+  .guided-brand-profile .brand-kit-recommendation h4 { font-size: 1rem; }
+  .brand-kit-recommendation-palette { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); }
+}

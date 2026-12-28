@@ -29,7 +29,7 @@ async function fixture(browser, viewer = false) {
     runtime.db.brands[0].brand_core[kit.KEY] = { ...kit.empty(), references: [reference] };
   });
   f.page.on('pageerror', error => console.error(error.stack));
-  const control = { partial: false, hold: null, scanCount: 0 };
+  const control = { partial: false, insufficient: false, hold: null, scanCount: 0 };
   const handler = createHandler({
     session: () => ({ email: 'editor@example.test' }),
     async authorize(context) {
@@ -42,7 +42,7 @@ async function fixture(browser, viewer = false) {
       async retrieve(href, options) {
         if (options.documentType === 'robots') return { internalDocument: 'User-agent: *\nAllow: /' };
         assert.equal(href, scanUrl);
-        const styles = cssColors + (control.partial ? '' : cssFonts);
+        const styles = control.insufficient ? 'body{font-family:system-ui}' : cssColors + (control.partial ? '' : cssFonts);
         return { source: { url }, internalHtml: '<style>' + styles + '</style>' };
       }
     })
@@ -98,6 +98,12 @@ async function run(browser) {
   try {
     await showKit(page);
     const original = current();
+    control.insufficient = true;
+    await scan(page);
+    await recommendation.getByRole('heading', { name: 'Website styling review' }).waitFor();
+    assert.equal(await key(page, 'use-recommended-kit').count(), 0);
+    await key(page, 'keep-current-kit').press('Enter');
+    control.insufficient = false;
     await scan(page);
     assert.deepEqual(current(), original);
     assert.deepEqual(await draft(), original.brand_core[kit.KEY]);
@@ -217,7 +223,8 @@ async function run(browser) {
     await recommendation.getByRole('heading', { name: 'Dein empfohlenes Marken-Kit ✨' }).waitFor();
     await fit(page);
     assert(await recommendation.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-    await shot(recommendation, '10-fixture-german-320px');
+    await recommendation.evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: join(directory, '10-fixture-german-320px.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 1200, height: 1000 });
     await page.evaluate(() => { state.uiLanguage = 'en'; document.documentElement.dataset.theme = 'dark'; brandProfileController.render(); });
     await shot(recommendation, '11-fixture-dark-mode');

@@ -12,6 +12,7 @@
   const STORAGE_KEY = "funklix.languagePreferences.v1";
   const LANGUAGE_NAMES = Object.freeze({ en: "English", de: "German", es: "Spanish" });
   const german = {
+    "Website styling review": "Website-Gestaltung prüfen",
     "Brand Kit draft changed. Review the updated recommendation.": "Der Entwurf des Marken-Kits wurde geändert. Prüfe die aktualisierte Empfehlung.",
     "Suggested by website font declarations.": "Durch Schriftangaben der Website vorgeschlagen.",
     "Saved as {role}": "Gespeichert als {role}",
