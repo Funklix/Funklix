@@ -8,6 +8,7 @@
     "postcss-value-parser": "4.2.0"
   },
   "scripts": {
+    "check:bw51.3": "node scripts/check-bw51-3-visual.js && node scripts/check-bw51-3-visual-browser.js",
     "check:bw51.2": "node scripts/check-bw51-2-recommendation.js && node scripts/check-bw51-2-recommendation-browser.js",
     "check:bw51.1:r3": "node scripts/check-bw51-1-r3-discovery.js",
     "check:bw51.1:r2": "node scripts/check-bw51-1-r2-discovery.js && node scripts/check-bw51-1-r2-discovery-browser.js",

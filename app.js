@@ -5331,6 +5331,7 @@ function retireBoardForWorkspaceSwitch() {
   document.getElementById('campaign-responsibilities')?.close();
   dismissShareLinkToast();
   closeFounderStoryWebsiteImport(activeFounderStoryWebsiteImport, { restoreFocus: false });
+  socialVisualDialog?.close();
   document.querySelectorAll('[data-workspace-board-preview]').forEach(preview => preview.remove());
   state.currentBoardId = null; state.session.boardId = null; state.currentBoardName = '';
   state.currentBoardOwnerEmail = null; state.currentBoardOwnerName = null; state.currentBoardOwnerAvatar = null;
@@ -11326,6 +11327,7 @@ async function saveBoardToServer(trigger = "manual", { approvedAvatar } = {}) {
       });
       state.conflictModalOpen = true;
       clearAutosaveTimer();
+      if (trigger === 'social-visual') socialVisualDialog?.close();
       const action = await showBoardConflictModal();
       if (saveRequestId !== state.latestSaveRequestId) return false;
       state.conflictModalOpen = false;
@@ -16371,7 +16373,7 @@ function updateInspectorActionVisibility() {
   el.regeneratePlatformButton.disabled = !(selectedNode?.type === "Social Media Posting");
   el.addToPostingCalendarButton.disabled = !(selectedNode?.type === "Social Media Posting");
   el.generateImageButton.disabled = !showGenerateImage;
-  el.generatePostingVisualButton.disabled = !showGeneratePostingVisual;
+  el.generatePostingVisualButton.disabled = !showGeneratePostingVisual || state.boardAccess?.canEdit !== true;
   el.generateFullPackButton.disabled = !showGenerateImage || !!selectedNode && getContentPackLoading(selectedNode.id);
   updateHeaderVisualControl(selectedNode);
   el.propagateDescendantsButton.disabled = !hasSingleNode;
@@ -19089,10 +19091,8 @@ async function generateImageForNode(node) {
         nodeTitle: node.title || "",
         nodeContent: [node.imagePrompt || node.content || "", nodeStrategyContext(node)].filter(Boolean).join(" | "),
         boardId: getCurrentBrandBrainBoardId(),
-        brandBrainData: state.brandCore,
         campaignContext: getCampaignContextSummary(),
-        contentFormat: node.contentFormat || "1:1",
-        connectedNodeContext: getConnectedNodeContext(node.id)
+        contentFormat: node.contentFormat || "1:1"
       })
     });
     if (!response.ok) throw new Error("Image generation failed");
@@ -19134,92 +19134,61 @@ async function generateImageForNode(node) {
   } finally { workspaceExitOperations.delete(exitOperation); }
 }
 
-function getParentContentNode(nodeId) {
-  const parentId = state.edges.find(([, to]) => to === nodeId)?.[0];
-  const parent = parentId ? getNode(parentId) : null;
-  return parent?.type === "Content" ? parent : null;
-}
+let socialVisualDialog = null;
 
 async function generatePostingVisualForNode(node) {
-  const exitOperation = Symbol('generatePostingVisualForNode');
-  workspaceExitOperations.add(exitOperation);
-  try {
-  if (isBoardReadOnly()) {
-    setSaveStatus("Read-only board");
-    return;
+  if (state.boardAccess?.canEdit !== true || !state.user?.email || !state.currentBoardId
+    || state.publicBoardToken || state.isBoardLoading || socialVisualDialog?.open) return;
+  const account = state.user, boardId = state.currentBoardId, generation = state.boardLoadGeneration;
+  const workspace = state.workspaceCatalog.generation, brand = state.session.brandId;
+  const current = () => state.user === account && state.currentBoardId === boardId && state.boardLoadGeneration === generation
+    && state.workspaceCatalog.generation === workspace && state.session.brandId === brand
+    && !state.publicBoardToken && state.boardAccess?.canEdit === true && getNode(node.id) === node;
+  const savedNode = () => {
+    try { return JSON.parse(state.lastSavedSnapshot)?.canvas_json?.nodes?.some(saved => saved.id === node.id); }
+    catch { return false; }
+  };
+  if (!savedNode()) {
+    const mutation = beginPendingNodeMutation(node);
+    try {
+      if (!await saveBoardToServer('social-visual-prepare') || !current() || !savedNode()) {
+        if (current()) setSaveStatus(uiText('Save the campaign before creating a visual.'));
+        return;
+      }
+    } finally { mutation.finish(); }
   }
-  let postingVisualAttached = false;
-  const parentContent = getParentContentNode(node.id);
-  if (!parentContent?.images?.length) {
-    alert("Please connect this post to a Content node with an image first.");
-    return;
-  }
-  const favoriteImage = parentContent.images.find((img) => img.id === parentContent.favoriteImageId);
-  const sourceImage = favoriteImage || parentContent.images[parentContent.images.length - 1];
-  console.log("content images before save", parentContent.images);
-  console.log("selected source image", sourceImage?.id, sourceImage?.url?.slice(0, 30));
-  if (!sourceImage?.url) {
-    alert("Please connect this post to a Content node with an image first.");
-    return;
-  }
-  const overlayText = (node.title || "").trim() || (node.social?.caption || "").split("\n")[0].trim();
-  if (!overlayText) {
-    alert("Please add a title or caption first.");
-    return;
-  }
-
-  const button = el.generatePostingVisualButton;
-  const nodeEl = el.zoomLayer.querySelector(`[data-id='${node.id}']`);
-  if (nodeEl) nodeEl.classList.add('image-generating');
-  const originalLabel = button.textContent;
-  button.disabled = true;
-  button.textContent = "Generating posting visual...";
-  try {
-    const response = await fetch("/api/generate-posting-visual", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sourceImage: sourceImage.url,
-        overlayText,
-        format: node.contentFormat || "1:1",
-        boardId: getCurrentBrandBrainBoardId(),
-        brandBrainData: state.brandCore,
-        campaignContext: getCampaignContextSummary()
-      })
-    });
-    if (!response.ok) throw new Error("Posting visual generation failed");
-    const data = await response.json();
-    const imageUrl = data?.imageUrl || data?.url || "";
-    if (!imageUrl) throw new Error("No posting visual returned");
-    const newImage = {
-      id: crypto.randomUUID ? crypto.randomUUID() : `img-${Date.now()}`,
-      url: imageUrl,
-      name: "generated-image.png",
-      createdAt: Date.now(),
-      source: "generated"
-    };
-    node.images = Array.isArray(node.images) ? node.images : [];
-    console.log("BEFORE image add", node.id, node.images?.length, node.images);
-    node.images.push(newImage);
-    console.log("AFTER image add", node.id, node.images?.length, node.images);
-    postingVisualAttached = true;
-    saveCampaignCanvasState();
-    console.log("posting visual attached", node.images);
-    console.log("SAVED image count", serializeState().nodes.find((n) => n.id === node.id)?.images?.length);
-    updateNodeCard(node);
-    fillInspector(node);
-    return;
-  } catch (error) {
-    if (!postingVisualAttached) {
-      alert("Could not generate posting visual right now. Please try again.");
+  const boardRevision = state.lastKnownUpdatedAt;
+  if (!boardRevision || !current() || socialVisualDialog?.open) return;
+  const parents = state.edges.filter(([, to]) => to === node.id).map(([from]) => getNode(from)).filter(parent => parent?.type === 'Content');
+  const sources = [node, ...new Set(parents)].flatMap(source => (source.images || []).map(image => ({
+    nodeId: source.id, id: image.id, name: String(image.name || uiText('Image')).slice(0, 100), local: image.url?.startsWith('blob:') ? image.url : null
+  })));
+  socialVisualDialog = window.FunklixSocialVisualDialog.open({
+    t: uiText, trigger: el.generatePostingVisualButton, scope: { boardId, nodeId: node.id, boardRevision },
+    headline: (node.title || '').trim() || (node.social?.caption || '').split('\n')[0].trim(),
+    format: node.contentFormat, sources, current, revisionCurrent: () => state.lastKnownUpdatedAt === boardRevision,
+    openBrand(brandId) {
+      const workspace = state.workspaceCatalog.value?.workspaces.find(item => item.brands.some(brand => brand.id === brandId));
+      if (workspace) openRegularBrandProfile({ id: brandId, workspace_id: workspace.id, section: 'Brand Assets' });
+    },
+    async accept(image) {
+      if (!current() || state.lastKnownUpdatedAt !== boardRevision || state.isSaving || state.conflictModalOpen) return false;
+      const mutation = beginPendingNodeMutation(node);
+      try {
+        if (!node.images.some(item => item.id === image.id)) {
+          pushHistorySnapshot();
+          node.images.push(image);
+          appendActivity('media_added', { node });
+          updateNodeCard(node);
+          fillInspector(node);
+          saveCampaignCanvasState();
+          markUnsaved();
+        }
+        clearAutosaveTimer();
+        return await saveBoardToServer('social-visual') === true && current();
+      } finally { mutation.finish(); }
     }
-  } finally {
-    if (nodeEl) nodeEl.classList.remove('image-generating');
-    button.disabled = false;
-    button.textContent = originalLabel;
-    updateInspectorActionVisibility();
-  }
-  } finally { workspaceExitOperations.delete(exitOperation); }
+  });
 }
 
 async function runImproveNodeFlow(node) {
@@ -21407,10 +21376,8 @@ el.generateHeaderVisualButton.addEventListener("click", async () => {
         nodeTitle: node.title || "",
         nodeContent: node.landingPage.headerVisualPrompt,
         boardId: getCurrentBrandBrainBoardId(),
-        brandBrainData: state.brandCore,
         campaignContext: getCampaignContextSummary(),
-        contentFormat: "16:9",
-        connectedNodeContext: getConnectedNodeContext(node.id)
+        contentFormat: "16:9"
       })
     });
     if (!response.ok) throw new Error("Header visual failed");

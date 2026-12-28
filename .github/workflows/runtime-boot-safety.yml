@@ -498,6 +498,15 @@ jobs:
         run: npm run check:bw51.1:r2
       - name: Check BW-51.2 recommended Brand Kit and protected adoption
         run: npm run check:bw51.2
+      - name: Check BW-51.3 Social visual rendering and persistence
+        run: npm run check:bw51.3
+      - name: Upload BW-51.3 app screenshots and rendered PNG examples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw51-3-social-visuals-postgres-${{ matrix.postgres }}
+          path: work/bw51-3/evidence/
+          if-no-files-found: warn
       - name: Preserve BW-51.2 fixture screenshots
         if: always()
         uses: actions/upload-artifact@v4

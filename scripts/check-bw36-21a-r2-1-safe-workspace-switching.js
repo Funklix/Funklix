@@ -224,16 +224,14 @@ async function main() {
       }, invalidation);
       await observeMutations(f); hold.release.resolve(); await settleAi(f); await noStaleMutations(f); await f.close();
     });
-    for (const kind of ['refine', 'review', 'image', 'next-step', 'platform', 'full-pack', 'posting-visual']) await check('existing ' + kind + ' asynchronous node mutation still holds Workspace exit', async () => {
+    for (const kind of ['refine', 'review', 'image', 'next-step', 'platform', 'full-pack']) await check('existing ' + kind + ' asynchronous node mutation still holds Workspace exit', async () => {
       const f = await fixture(); await prepareAi(f, 'suggest');
-      const endpoint = { refine: '/api/refine-node', review: '/api/review-node', image: '/api/generate-image', 'next-step': '/api/generate-next-step', platform: '/api/refine-node', 'full-pack': '/api/refine-node', 'posting-visual': '/api/generate-posting-visual' }[kind];
+      const endpoint = { refine: '/api/refine-node', review: '/api/review-node', image: '/api/generate-image', 'next-step': '/api/generate-next-step', platform: '/api/refine-node', 'full-pack': '/api/refine-node' }[kind];
       const hold = f.hold(p => p === endpoint, { status: 503, json: { error: 'Local generation failure' } });
       await f.page.evaluate(kind => {
         const node = state.nodes[0];
         if (kind === 'platform') { node.type = 'Social Media Posting'; updateNodeCard(node); }
-        let target = node;
-        if (kind === 'posting-visual') { node.images = [{ id: 'source', url: 'http://localhost/generated-header.png' }]; target = createNode({ type: 'Social Media Posting', initial: { title: 'Local visual' }, position: { x: 400, y: 0 } }); addEdge(node.id, target.id); }
-        window.existingMutation = kind === 'posting-visual' ? generatePostingVisualForNode(target) : kind === 'refine' ? runInlineRefine(node, 'Local instruction') : kind === 'review' ? reviewNodeWithAI(node) : kind === 'image' ? generateImageForNode(node) : kind === 'next-step' ? generateNextStepFromNode(node) : kind === 'platform' ? regenerateSocialForPlatform(node) : generateFullContentPack(node);
+        window.existingMutation = kind === 'refine' ? runInlineRefine(node, 'Local instruction') : kind === 'review' ? reviewNodeWithAI(node) : kind === 'image' ? generateImageForNode(node) : kind === 'next-step' ? generateNextStepFromNode(node) : kind === 'platform' ? regenerateSocialForPlatform(node) : generateFullContentPack(node);
         window.existingMutation = window.existingMutation.catch(() => null);
       }, kind);
       await hold.started.promise;
