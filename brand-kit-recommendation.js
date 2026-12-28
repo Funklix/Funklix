@@ -104,7 +104,8 @@
       const weight = available.weights.reduce((closest, value) =>
         Math.abs(value - intended) < Math.abs(closest - intended) ? value : closest);
       const reason = {
-        exact: role === 'heading' ? 'Declared for website headings.' : 'Declared for website text.',
+        exact: observed.usage === 'heading' ? 'Declared for website headings.'
+          : observed.usage === 'page' ? 'Declared for website text.' : 'Suggested by website font declarations.',
         alias: 'A bundled edition of the declared font family.',
         stack: 'A bundled fallback declared in the website font stack.',
         generic: 'A bundled alternative from the declared font category.'
@@ -135,16 +136,17 @@
         const confirmed = saved[section].filter(roleMatches);
         const current = occupied[0] || confirmed[0];
         const key = value.role;
+        const choice = JSON.stringify([section, current, value]);
         let action = 'keep';
         if (match || confirmedMatch) action = 'match';
         else if (current && occupied.length === 1 && confirmed.length <= 1) {
-          action = replacements.has(key) ? 'replace' : 'choice';
+          action = replacements.has(choice) ? 'replace' : 'choice';
           if (action === 'replace') list[list.indexOf(occupied[0])] = value;
         } else if (!current && (!isColor || list.length < kit.MAX_COLORS)) {
           action = 'add';
           list.push(value);
         }
-        decisions.push({ ...entry, section, key, action, current, match, confirmedMatch });
+        decisions.push({ ...entry, section, key, choice, action, current, match, confirmedMatch });
       }
     }
     const role = name => kit.hex(next.palette.find(color => color.role === name)?.hex);

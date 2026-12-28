@@ -89,7 +89,12 @@ assert.equal(keep.decisions.find(entry => entry.key === 'primary').action, 'choi
 assert.equal(keep.decisions.find(entry => entry.key === 'text').action, 'match');
 assert.strictEqual(keep.next.references, saved.references);
 assert(keep.next.palette.includes(saved.palette[0]) && keep.next.fonts.includes(saved.fonts[0]));
-const replace = plan(recommended, saved, saved, new Set(['primary', 'heading']));
+const selected = new Set(keep.decisions.filter(entry => ['primary', 'heading'].includes(entry.key)).map(entry => entry.choice));
+const replace = plan(recommended, saved, saved, selected);
+const changedTarget = { ...saved, fonts: [font('outfit', 'heading', 500)] };
+assert.equal(plan(recommended, changedTarget, saved, selected).decisions.find(entry => entry.key === 'heading').action, 'choice');
+const otherCandidate = { ...recommended, fonts: [{ ...recommended.fonts[0], value: font('inter', 'heading', 700) }] };
+assert.equal(plan(otherCandidate, saved, saved, selected).decisions.find(entry => entry.key === 'heading').action, 'choice');
 assert(!replace.next.palette.includes(saved.palette[0]) && !replace.next.fonts.includes(saved.fonts[0]));
 assert(kit.valid(replace.next));
 assert.equal(replace.next.palette.filter(item => item.hex === '#F1E8FF').length, 1);

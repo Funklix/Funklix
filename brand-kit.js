@@ -705,8 +705,14 @@
       return Object.hasOwn(value, 'hex') ? value.hex || t('HEX color') : kit.font(value.id).name + ' ' + value.weight;
     }
 
-    function adopt(plan, customize) {
+    function adopt(rendered, customize) {
       if (!editable() || staleSections().length || candidates?.revision !== state.brand.revision) return;
+      const plan = recommendations.plan(candidates.recommendation, data(), recommendations.coreKit(state.brand.brand_core), replacements);
+      if (!equal(plan.next, rendered.next) || !equal(plan.decisions, rendered.decisions)) {
+        feedback('Brand Kit draft changed. Review the updated recommendation.');
+        draw(customize ? 'customize-recommended-kit' : 'use-recommended-kit');
+        return;
+      }
       if (plan.changed) {
         const saved = recommendations.coreKit(state.brand.brand_core);
         const base = { ...state.kitRecommendation?.base };
@@ -741,6 +747,7 @@
       if (proposed.palette.length || plan.next.palette.length) {
         const palette = node('ul', visual);
         palette.className = 'brand-kit-recommendation-palette';
+        palette.setAttribute('role', 'list');
         palette.setAttribute('aria-label', t('Recommended color palette'));
         const listed = new Set();
         for (const entry of [...proposed.palette.map(item => item.value), ...plan.next.palette]) {
@@ -803,6 +810,7 @@
       if (plan.decisions.length) {
         const comparison = node('ul', panel);
         comparison.className = 'brand-kit-recommendation-comparison';
+        comparison.setAttribute('role', 'list');
         comparison.setAttribute('aria-label', t('Recommended changes'));
         for (const entry of plan.decisions) {
           const line = node('li', comparison);
@@ -813,6 +821,9 @@
             : entry.match ? 'In your unsaved changes' : 'Keep current by default';
           const explanation = t(entry.reason) + (kind && kind !== 'exact' ? ' ' + t('Website font: {font}').replace('{font}', observed.family) : '');
           node('span', line, explanation).className = 'brand-kit-caption';
+          if (entry.confirmedMatch && entry.confirmedMatch.role !== value.role) {
+            node('span', line, t('Saved as {role}').replace('{role}', t(labels[entry.confirmedMatch.role]))).className = 'brand-kit-caption';
+          }
           if (entry.weightAdjusted) node('span', line, t('Nearest bundled weight to the website declaration.')).className = 'brand-kit-caption';
           if (action === 'choice' || action === 'replace') {
             const label = node('label', line);
@@ -825,7 +836,7 @@
               .replace('{role}', t(labels[value.role])).replace('{current}', description(current)).replace('{proposed}', description(value)));
             if (!check.checked) node('span', line, t(status)).className = 'brand-kit-caption';
             check.addEventListener('change', () => {
-              if (check.checked) replacements.add(entry.key); else replacements.delete(entry.key);
+              if (check.checked) replacements.add(entry.choice); else replacements.delete(entry.choice);
               draw(check.dataset.kitKey);
             });
           } else node('span', line, t(status)).className = 'brand-kit-caption';
