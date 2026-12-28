@@ -33,7 +33,8 @@ function isReadQuery(query, values) {
   // remain available so read transactions and rollback cleanup keep working.
   if (sql.includes(';')) return false;
   if (/^(?:begin(?:\s+(?:transaction|work))?(?:\s+isolation\s+level\s+serializable)?|commit|rollback)$/.test(sql)) return true;
-  if (/^set\s+local\s+lock_timeout\s*=\s*$/.test(sql)) return true; // a bounded session timeout, never data
+  if (sql === 'begin isolation level repeatable read read only') return true;
+  if (/^set\s+local\s+(?:lock_timeout|statement_timeout)\s*=\s*$/.test(sql)) return true; // a transaction-local deadline
   // Audited preview mode performs authorization and computes a diff, then returns
   // before write_brand's first DML. Match the complete invocation, not a substring.
   const params = Array.isArray(values) ? values : query?.values;

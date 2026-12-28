@@ -2,6 +2,7 @@
 
 const { getSessionUser } = require('./_auth-session');
 const { uploadImageBuffer } = require('./_image-storage');
+const { assertWritesAllowed } = require('./_write-maintenance');
 const { createContextReader, creativeGuidance, sameContext, fail, reject, text } = require('./_social-visual-context');
 const { PNG, pngSize, decodeBase64, readBoundedJson } = require('./_visual-raster');
 
@@ -27,6 +28,7 @@ function createHandler({ session = getSessionUser, readContext = createContextRe
         || Object.keys(body).some(key => !['purpose', 'boardId', 'nodeId', 'boardRevision', 'contentFormat'].includes(key)))) reject('INVALID_REQUEST', 400);
       const scope = { user, boardId: body.boardId, nodeId: body.nodeId, expectedRevision: body.boardRevision, social };
       const context = await readContext(scope);
+      assertWritesAllowed();
       const key = apiKey();
       if (!key) reject('PROVIDER_UNAVAILABLE', 503);
       if (inFlight >= MAX_IN_FLIGHT) reject('VISUAL_BUSY', 429);
@@ -62,6 +64,7 @@ function createHandler({ session = getSessionUser, readContext = createContextRe
       if (!dimensions || `${dimensions.width}x${dimensions.height}` !== size) reject('INVALID_GENERATED_IMAGE', 502);
       if (!sameContext(context, await readContext(scope))) reject('BOARD_CHANGED', 409);
       if (social) return res.status(200).json({ imageBase64: image.toString('base64'), mimeType: PNG, contentFormat: format, size });
+      assertWritesAllowed();
       let saved;
       try { saved = await upload({ buffer: image, mimeType: PNG, prefix: 'content', signal: AbortSignal.timeout(12_000) }); }
       catch { reject('VISUAL_STORAGE_UNAVAILABLE', 503); }
@@ -75,3 +78,5 @@ function createHandler({ session = getSessionUser, readContext = createContextRe
 module.exports = createHandler();
 module.exports.createHandler = createHandler;
 module.exports.MODEL = MODEL;
+
+module.exports = require('./_write-maintenance').withMaintenanceResponse(module.exports);

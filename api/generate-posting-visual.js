@@ -69,3 +69,5 @@ function createHandler({ session = getSessionUser, readContext = createContextRe
 
 module.exports = createHandler();
 module.exports.createHandler = createHandler;
+
+module.exports = require('./_write-maintenance').withMaintenanceResponse(module.exports);
