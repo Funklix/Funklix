@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
   const kit = root.FunklixBrandKitContract;
+  const recommendations = root.FunklixBrandKitRecommendation;
   const labels = {
     primary: 'Primary', secondary: 'Secondary', accent: 'Accent', background: 'Background', text: 'Text',
     additional: 'Additional', heading: 'Heading font', body: 'Body font', display: 'Display font',
@@ -25,11 +26,15 @@
     let showPaletteErrors = false, renderedRevision;
     const openReferences = new Set();
     const expandedCandidates = new Set();
+    const candidateDisclosures = new Set();
+    const replacements = new Set();
     const thumbnails = new Map();
     const sectionStatuses = new Map();
     const editable = () => current() && !state.readOnly && !state.pending && !operation && !state.returning && !state.syncRequired;
     const data = () => state.core[kit.KEY] || kit.empty();
     const confirmed = () => state.brand.brand_core?.[kit.KEY];
+    const equal = root.BrandWriteContract.equal;
+    const staleSections = () => recommendations.conflicts(state.kitRecommendation, state.brand, data(), equal);
     function savedWebsite() {
       const core = state.brand.brand_core;
       const link = kit.publicLink(core?.brandAssets?.domain || core?.website || state.brand.domain);
@@ -76,7 +81,7 @@
       const heading = node('header', panel);
       heading.className = 'brand-kit-panel-heading';
       node('h4', heading, t(title));
-      if (key !== 'preview') {
+      if (['colors', 'typography', 'references'].includes(key)) {
         const status = node('span', heading);
         status.className = 'brand-kit-caption';
         sectionStatuses.set(key === 'colors' ? 'palette' : key === 'typography' ? 'fonts' : key, status);
@@ -161,6 +166,8 @@
       if (!editable()) return;
       candidates = null;
       expandedCandidates.clear();
+      candidateDisclosures.clear();
+      replacements.clear();
       void request('discover', {}, payload => {
         const colors = Array.isArray(payload.colors) ? payload.colors.slice(0, 10).filter(kit.discoveryColor) : [];
         const fonts = Array.isArray(payload.fonts) ? payload.fonts.slice(0, 10).filter(kit.discoveryFont) : [];
@@ -171,7 +178,9 @@
           styles_unavailable: 'Public styles could not be loaded. Try again.',
           rendering_may_be_required: 'This website may load styles after the page opens. Add colors or fonts manually.'
         };
-        candidates = { revision: state.brand.revision, colors, fonts, sourceUrl: kit.publicLink(payload.sourceUrl) };
+        candidates = { revision: state.brand.revision, colors, fonts, sourceUrl: kit.publicLink(payload.sourceUrl),
+          partial: payload.diagnostics?.coverage === 'partial' || rejected, outcome: payload.outcome };
+        candidates.recommendation = recommendations.recommend(candidates, state.brand.brand_core);
         if (payload.outcome === 'historical_evidence') {
           feedback('Previously reviewed website evidence is available. Review its source before adding it.');
           return;
@@ -207,9 +216,18 @@
     }
     function candidatesFor(panel, kind) {
       if (!candidates || candidates.revision !== state.brand.revision || !candidates[kind].length) return;
-      const list = node('section', panel);
+      const disclosure = node('details', panel);
+      disclosure.className = 'brand-kit-candidate-disclosure';
+      disclosure.dataset.keepOpen = '';
+      disclosure.open = candidateDisclosures.has(kind);
+      disclosure.addEventListener('toggle', () => {
+        if (!disclosure.isConnected) return;
+        if (disclosure.open) candidateDisclosures.add(kind); else candidateDisclosures.delete(kind);
+      });
+      const heading = node('summary', disclosure, t(kind === 'colors' ? 'Website color candidates' : 'Website font candidates'));
+      heading.dataset.kitKey = 'candidates-' + kind;
+      const list = node('div', disclosure);
       list.className = 'brand-kit-candidates';
-      node('h5', list, t('Review website candidates'));
       let additional;
       for (const [index, item] of candidates[kind].entries()) {
         if (index === 4) {
@@ -225,7 +243,10 @@
         }
         const row = node('div', additional || list);
         row.className = 'brand-kit-candidate';
-        const dismiss = () => candidates[kind].splice(index, 1);
+        const dismiss = () => {
+          candidates[kind].splice(index, 1);
+          candidates.recommendation = recommendations.recommend(candidates, state.brand.brand_core);
+        };
         const description = node('div', row);
         description.className = 'brand-kit-candidate-description';
         const actions = node('div', row);
@@ -246,7 +267,7 @@
             dismiss();
             if (edit) editingPalette = true;
             change({ ...data(), palette: [...palette, color] }, true,
-              edit ? 'color-hex-' + palette.length : 'refresh-website');
+              edit ? 'color-hex-' + palette.length : 'candidates-colors');
           };
           button(actions, 'Add color', () => include(false)).disabled = !editable() || already || data().palette.length >= kit.MAX_COLORS;
           button(actions, 'Edit and add', () => include(true)).disabled = !editable() || already || data().palette.length >= kit.MAX_COLORS;
@@ -264,7 +285,7 @@
               if (!editable() || replacement === '') return;
               const position = Number(replacement), entry = data().palette[position];
               dismiss();
-              itemChange('palette', position, { ...entry, hex: color.hex, source: color.source }, true, 'refresh-website');
+              itemChange('palette', position, { ...entry, hex: color.hex, source: color.source }, true, 'candidates-colors');
             });
             replace.disabled = true;
           }
@@ -315,7 +336,7 @@
         source.className = 'brand-kit-source';
         node('summary', source, t(item.source.evidence === 'Previously reviewed website evidence' ? item.source.evidence : 'Website evidence'));
         evidence(source, item.source);
-        button(actions, 'Ignore', () => { dismiss(); draw('refresh-website'); }).disabled = !editable();
+        button(actions, 'Ignore', () => { dismiss(); draw('candidates-' + kind); }).disabled = !editable();
       }
     }
     function renderPalette(parent) {
@@ -680,6 +701,174 @@
       const uploadButton = button(actions, 'Upload reference image', () => { void upload(); }, 'reference-upload');
       uploadButton.disabled = !pendingFile;
     }
+    function description(value) {
+      return Object.hasOwn(value, 'hex') ? value.hex || t('HEX color') : kit.font(value.id).name + ' ' + value.weight;
+    }
+
+    function adopt(plan, customize) {
+      if (!editable() || staleSections().length || candidates?.revision !== state.brand.revision) return;
+      if (plan.changed) {
+        const saved = recommendations.coreKit(state.brand.brand_core);
+        const base = { ...state.kitRecommendation?.base };
+        for (const section of ['palette', 'fonts']) {
+          if (!equal(data()[section], plan.next[section])) base[section] = saved[section];
+        }
+        state.kitRecommendation = { base, website: state.brand.brand_core?.brandAssets?.domain
+          || state.brand.brand_core?.website || state.brand.domain || '' };
+      }
+      candidates.dismissed = true;
+      if (customize) {
+        editingPalette = true;
+        editingFonts = true;
+        feedback(plan.changed ? 'Recommendation added to your draft.' : '');
+      } else feedback('Recommendation added to your draft.');
+      const focus = customize ? 'edit-palette' : 'save-brand-kit';
+      if (plan.changed) change(plan.next, true, focus); else draw(focus);
+      if (!customize) void saveDraft();
+    }
+
+    function renderRecommendation(parent) {
+      const proposed = candidates?.recommendation;
+      if (!proposed || candidates.dismissed || (!candidates.colors.length && !candidates.fonts.length)) return;
+      const plan = recommendations.plan(proposed, data(), recommendations.coreKit(state.brand.brand_core), replacements);
+      const panel = section(parent, 'recommendation', 'Your recommended Brand Kit ✨');
+      panel.classList.add('brand-kit-recommendation');
+      const heading = panel.querySelector('h4');
+      heading.id = 'brand-kit-recommendation-title';
+      panel.setAttribute('aria-labelledby', heading.id);
+      const visual = node('div', panel);
+      visual.className = 'brand-kit-recommendation-visual';
+      if (proposed.palette.length || plan.next.palette.length) {
+        const palette = node('ul', visual);
+        palette.className = 'brand-kit-recommendation-palette';
+        palette.setAttribute('aria-label', t('Recommended color palette'));
+        const listed = new Set();
+        for (const entry of [...proposed.palette.map(item => item.value), ...plan.next.palette]) {
+          if (!kit.hex(entry.hex) || listed.has(entry.hex) || listed.size >= 8) continue;
+          listed.add(entry.hex);
+          const item = node('li', palette);
+          const swatch = node('span', item);
+          swatch.className = 'brand-kit-swatch';
+          swatch.style.backgroundColor = entry.hex;
+          swatch.setAttribute('aria-hidden', 'true');
+          node('strong', item, t(labels[entry.role]));
+          node('span', item, entry.hex).className = 'brand-kit-caption';
+        }
+      }
+      const sample = node('div', visual);
+      sample.className = 'brand-kit-sample';
+      const role = name => kit.hex(plan.next.palette.find(color => color.role === name)?.hex);
+      const safeContrast = plan.contrast >= recommendations.minimumContrast;
+      if (safeContrast) {
+        sample.style.setProperty('--kit-background', plan.background);
+        sample.style.setProperty('--kit-text', plan.text);
+      }
+      sample.style.setProperty('--kit-primary', role('primary') || role('accent') || '');
+      sample.style.setProperty('--kit-accent', role('accent') || '');
+      const brand = node('p', sample, state.brand.name);
+      brand.className = 'brand-kit-sample-brand';
+      const title = node('p', sample, t('A fresh perspective'));
+      title.className = 'brand-kit-sample-heading';
+      const body = node('p', sample, t('Bring your ideas into focus. Share the moments that matter.'));
+      body.className = 'brand-kit-sample-body';
+      const fontStatus = node('small', sample);
+      const previewFonts = plan.next.fonts;
+      setFont(brand, previewFonts.find(font => font.role === 'display'), brand.textContent);
+      setFont(title, previewFonts.find(font => font.role === 'heading'), title.textContent, fontStatus);
+      setFont(body, previewFonts.find(font => font.role === 'body'), body.textContent, node('small', sample));
+      const pairing = previewFonts.filter(font => font.role !== 'display')
+        .map(font => t(labels[font.role]) + ' · ' + description(font)).join(' / ');
+      if (pairing) node('p', visual, pairing).className = 'brand-kit-caption';
+      if (plan.contrast !== null) {
+        const result = t('Text contrast') + ' · ' + plan.contrast.toFixed(2) + ':1 · '
+          + t(safeContrast ? 'Meets WCAG AA for normal text' : 'Below WCAG AA for normal text');
+        node('p', visual, result).className = 'brand-kit-caption';
+        if (plan.alternative) {
+          const line = node('p', visual, t('Website text alternative with sufficient contrast: {hex}').replace('{hex}', plan.alternative.hex));
+          line.className = 'brand-kit-caption';
+          evidence(line, plan.alternative.source);
+        }
+      }
+      if (!safeContrast) node('p', visual, t('The sample uses interface colors until an accessible text and background pair is selected.')).className = 'brand-kit-caption';
+      if (!['heading', 'body'].every(role => previewFonts.some(font => font.role === role))) {
+        node('p', visual, t('The sample uses the interface font for unassigned roles.')).className = 'brand-kit-caption';
+      }
+      node('p', panel, t('We found a visual direction for your brand. Review it, customize it or use the recommendation.'))
+        .className = 'brand-kit-caption';
+      if (candidates.partial) node('p', panel, t('The scan covered only part of the website styling.')).className = 'brand-kit-caption';
+      if (!proposed.palette.length) node('p', panel, t('No reliable color choices were found. You can edit the palette below.')).className = 'brand-kit-caption';
+      if (proposed.fonts.length < 2) node('p', panel, t('Website evidence could not support a complete font pairing. Choose any missing font manually.')).className = 'brand-kit-caption';
+      if (proposed.dnaUsed) node('p', panel, t('Approved Brand DNA helped break a tie between website candidates.')).className = 'brand-kit-caption';
+
+      if (plan.decisions.length) {
+        const comparison = node('ul', panel);
+        comparison.className = 'brand-kit-recommendation-comparison';
+        comparison.setAttribute('aria-label', t('Recommended changes'));
+        for (const entry of plan.decisions) {
+          const line = node('li', comparison);
+          const { value, current, action, observed, kind } = entry;
+          node('strong', line, t(labels[value.role]) + ' · ' + description(value));
+          const status = action === 'add' ? 'Add to draft'
+            : entry.confirmedMatch ? 'Matches saved selection'
+            : entry.match ? 'In your unsaved changes' : 'Keep current by default';
+          const explanation = t(entry.reason) + (kind && kind !== 'exact' ? ' ' + t('Website font: {font}').replace('{font}', observed.family) : '');
+          node('span', line, explanation).className = 'brand-kit-caption';
+          if (entry.weightAdjusted) node('span', line, t('Nearest bundled weight to the website declaration.')).className = 'brand-kit-caption';
+          if (action === 'choice' || action === 'replace') {
+            const label = node('label', line);
+            label.className = 'brand-kit-replacement-option';
+            const check = node('input', label);
+            check.type = 'checkbox';
+            check.checked = action === 'replace';
+            check.dataset.kitKey = 'replace-recommended-' + entry.key;
+            node('span', label, t('Replace {role}: {current} → {proposed}')
+              .replace('{role}', t(labels[value.role])).replace('{current}', description(current)).replace('{proposed}', description(value)));
+            if (!check.checked) node('span', line, t(status)).className = 'brand-kit-caption';
+            check.addEventListener('change', () => {
+              if (check.checked) replacements.add(entry.key); else replacements.delete(entry.key);
+              draw(check.dataset.kitKey);
+            });
+          } else node('span', line, t(status)).className = 'brand-kit-caption';
+        }
+      }
+      if (kit.valid(confirmed())) node('p', panel, t('Other saved colors, fonts, Logo and references are kept.')).className = 'brand-kit-caption';
+
+      const actions = node('div', panel);
+      actions.className = 'brand-kit-actions';
+      const stale = staleSections().length > 0;
+      button(actions, 'Use recommended Brand Kit', () => adopt(plan, false), 'use-recommended-kit', true).disabled = !plan.changed || stale;
+      button(actions, 'Customize', () => adopt(plan, true), 'customize-recommended-kit').disabled = stale;
+      button(actions, 'Keep current', () => {
+        candidates = null;
+        feedback('Current Brand Kit kept.');
+        draw('refresh-website');
+      }, 'keep-current-kit');
+
+      const details = node('details', panel);
+      details.dataset.disclosure = 'brand-kit-recommendation-evidence';
+      node('summary', details, t('Recommendation sources'));
+      const sources = node('ul', details);
+      for (const entry of plan.decisions) {
+        const row = node('li', sources);
+        node('span', row, (entry.observed.family || entry.value.hex) + ' · ');
+        evidence(row, entry.observed.source);
+      }
+      for (const font of proposed.unsupported) {
+        const row = node('li', sources);
+        node('span', row, t('{font} is unavailable in the bundled library.').replace('{font}', font.family) + ' ');
+        evidence(row, font.source);
+      }
+    }
+
+    function saveDraft() {
+      const invalid = data().palette.findIndex(color => !kit.hex(color.hex));
+      if (invalid >= 0) {
+        editingPalette = true;
+        showPaletteErrors = true;
+        draw('color-hex-' + invalid);
+      }
+      return save();
+    }
     function updatePreview() {
       if (!preview) return;
       const value = data(), saved = confirmed() || kit.empty();
@@ -722,15 +911,7 @@
       body.className = 'brand-kit-sample-body';
       const contrast = node('p', panel);
       contrast.className = 'brand-kit-caption';
-      const saveButton = state.readOnly ? null : button(panel, 'Review and save Brand Kit', () => {
-        const invalid = data().palette.findIndex(color => !kit.hex(color.hex));
-        if (invalid >= 0) {
-          editingPalette = true;
-          showPaletteErrors = true;
-          draw('color-hex-' + invalid);
-        }
-        void save();
-      }, 'save-brand-kit', true);
+      const saveButton = state.readOnly ? null : button(panel, 'Review and save Brand Kit', () => { void saveDraft(); }, 'save-brand-kit', true);
       preview = { card, badge, display, heading, body, contrast, save: saveButton };
       updatePreview();
     }
@@ -765,6 +946,21 @@
           progress.setAttribute('aria-label', t(status));
         }
       }
+      if (!state.readOnly) {
+        const stale = staleSections();
+        if (stale.length) {
+          const warning = section(host, 'recommendation-conflict', 'Recommendation needs a fresh review');
+          node('p', warning, t('Saved values changed while this recommendation was in your draft. Restore the affected sections before using a new recommendation.'));
+          button(warning, 'Restore affected sections from saved Brand Kit', () => {
+            const latest = recommendations.coreKit(state.brand.brand_core);
+            const next = { ...data() };
+            for (const key of stale) next[key] = latest[key];
+            for (const key of stale) delete state.kitRecommendation.base[key];
+            change(next, true, 'refresh-website');
+          }, 'restore-recommendation-conflict');
+        }
+        renderRecommendation(host);
+      }
       const layout = node('div', host);
       layout.className = 'brand-kit-layout';
       const identity = node('div', layout);
@@ -788,7 +984,7 @@
       attach(element) { host = element; draw(); },
       discover() { websiteRequest(); },
       invalidate() { operation?.abort(); operation = null; thumbnails.clear(); host = null; pendingFile = null; },
-      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; showPaletteErrors = false; expandedCandidates.clear(); openReferences.clear(); thumbnails.clear(); }
+      reset() { operation?.abort(); operation = null; candidates = null; status = ''; pendingFile = null; formUrl = ''; referenceForm = ''; editingPalette = false; editingFonts = false; showPaletteErrors = false; expandedCandidates.clear(); candidateDisclosures.clear(); replacements.clear(); openReferences.clear(); thumbnails.clear(); }
     };
   }
   root.FunklixBrandKit = { create };

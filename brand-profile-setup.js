@@ -1104,6 +1104,11 @@
         const kit = root.FunklixBrandKitContract;
         const core = clone(kitOnly ? state.brand.brand_core : state.core);
         if (kitOnly) core[kit.KEY] = clone(state.core[kit.KEY]);
+        if (!acceptance && state.kitRecommendation && root.FunklixBrandKitRecommendation.conflicts(state.kitRecommendation,
+          state.brand, core[kit.KEY], writes.equal).length) {
+          state.message = 'Recommendation needs a fresh review';
+          return false;
+        }
         if (acceptance && kit) {
           if (Object.hasOwn(state.brand.brand_core, kit.KEY)) core[kit.KEY] = clone(state.brand.brand_core[kit.KEY]);
           else delete core[kit.KEY];
@@ -1140,6 +1145,9 @@
           state.syncRequired = true;
           state.message = 'Brand Profile saved on the server. Reload saved Brand to synchronize. Your inputs are retained.';
           return false;
+        }
+        if (!acceptance && state.kitRecommendation && (kitOnly || !writes.equal(core[kit.KEY], state.brand.brand_core[kit.KEY]))) {
+          state.kitRecommendation = null;
         }
         state.brand = brand;
         if (!kitOnly) brainDraft = null;
@@ -1390,6 +1398,7 @@
     }
     function discard() {
       brainDraft = null;
+      state.kitRecommendation = null;
       state.name = state.brand.name; state.core = editableCore(state.brand.brand_core); state.website = state.core.brandAssets?.domain || state.core.website || '';
       baseline = draftSignature(); clearEnrichment(); state.consistency = null; state.questionByField = {}; state.founderDraft = null; state.founderDraftBase = null; state.dirty = false; state.file = null; state.fileData = null; state.candidate = null; state.proposals = {}; state.dnaDraft = null; state.avatarDraft = null; state.avatarDirection = ''; state.dnaPreflight = null;
     }

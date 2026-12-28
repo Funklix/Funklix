@@ -332,9 +332,9 @@
 @container (min-width: 48rem) {
   .brand-kit-layout { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
   .brand-kit-layout > [data-brand-visual="references"] { grid-column: 1 / -1; }
-  .brand-kit-layout:has(.brand-kit-candidates) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .brand-kit-layout:has(.brand-kit-candidates) > .brand-kit-identity { display: contents; }
-  .brand-kit-layout:has(.brand-kit-candidates) > [data-brand-visual="references"] { grid-column: auto; }
+  .brand-kit-layout:has(.brand-kit-candidate-disclosure[open]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brand-kit-layout:has(.brand-kit-candidate-disclosure[open]) > .brand-kit-identity { display: contents; }
+  .brand-kit-layout:has(.brand-kit-candidate-disclosure[open]) > [data-brand-visual="references"] { grid-column: auto; }
 }
 .smart-brand-kit [hidden] { display: none; }
 .brand-kit-more-candidates { display: grid; gap: .5rem; }
@@ -396,3 +396,69 @@
   padding: clamp(.75rem, 3cqi, 1.5rem);
 }
 .brand-kit-sample .brand-kit-sample-heading { font-size: clamp(1.45rem, 3.4cqi, 2.45rem); }
+
+.brand-kit-recommendation {
+  border-block-start: 3px solid var(--profile-accent);
+}
+.brand-kit-recommendation-visual {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+.brand-kit-recommendation-palette,
+.brand-kit-recommendation-comparison {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brand-kit-recommendation-palette {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+}
+.brand-kit-recommendation-palette li,
+.brand-kit-recommendation-comparison li {
+  display: grid;
+  min-width: 0;
+  gap: .2rem;
+  align-content: start;
+}
+.brand-kit-recommendation-palette strong { font-size: .875rem; }
+.brand-kit-recommendation .brand-kit-sample {
+  grid-row: 1;
+  min-height: 10rem;
+}
+.brand-kit-recommendation .brand-kit-sample [data-font-preview] { visibility: hidden; }
+.brand-kit-recommendation .brand-kit-sample small:empty { display: none; }
+.brand-kit-recommendation-comparison {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.brand-kit-recommendation-comparison li {
+  padding: .6rem;
+  border: 1px solid var(--fk-color-border-default);
+  border-radius: 8px;
+  background: var(--fk-color-surface-secondary);
+}
+.brand-kit-recommendation .brand-kit-replacement-option {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding-inline-end: .25rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.guided-brand-profile .brand-kit-replacement-option input {
+  width: 1.15rem;
+  min-height: 1.15rem;
+  margin: .55rem;
+  accent-color: var(--profile-accent);
+}
+@container (min-width: 42rem) {
+  .brand-kit-recommendation-visual {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  .brand-kit-recommendation-visual > .brand-kit-recommendation-palette { align-self: start; }
+  .brand-kit-recommendation-visual > .brand-kit-caption { grid-column: 1 / -1; }
+}
+@media (forced-colors: active) {
+  .brand-kit-recommendation-comparison li { border-color: CanvasText; }
+}

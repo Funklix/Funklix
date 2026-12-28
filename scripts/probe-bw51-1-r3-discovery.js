@@ -1,5 +1,6 @@
 'use strict';
 
+const { recommend } = require('../brand-kit-recommendation');
 const { resolve } = require('node:path');
 const { retrieveWebsiteText, WebsiteRetrievalError, responseSize } = require('../api/_website-retrieval');
 
@@ -17,8 +18,8 @@ const safeUrl = input => {
 function report(data) {
   console.log(JSON.stringify(data, null, 2));
   if (process.env.GITHUB_ACTIONS !== 'true') return;
-  const { resources, colors = [], fonts = [], ...result } = data;
-  for (const [type, value] of [['result', result], ['resources', resources], ['colors', colors], ['fonts', fonts]]) {
+  const { resources, colors = [], fonts = [], recommendation, ...result } = data;
+  for (const [type, value] of [['result', result], ['resources', resources], ['colors', colors], ['fonts', fonts], ['recommendation', recommendation || null]]) {
     const message = JSON.stringify(value).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
     console.log(`::notice title=TLDR ${type}::${message}`);
   }
@@ -52,7 +53,8 @@ async function run() {
       }
     });
     const usable = result.colors.length > 0 && result.fonts.some(font => font.status !== 'system');
-    report({ baseline: !!baseline, usable, resources, ...result });
+    report({ baseline: !!baseline, usable, resources, ...result,
+      ...(!baseline ? { recommendation: recommend(result) } : {}) });
     if (!usable && !baseline) process.exitCode = 1;
   } catch (error) {
     report({ baseline: !!baseline, usable: false, resources, issue: error.discoveryIssue });
