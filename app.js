@@ -21404,6 +21404,11 @@ el.generateHeaderVisualButton.addEventListener("click", async () => {
     mutation.finish();
   }
 });
+const postingVisualLabel = el.generatePostingVisualButton.querySelector('[data-i18n]');
+if (postingVisualLabel) {
+  postingVisualLabel.dataset.i18n = 'Create social visual';
+  postingVisualLabel.textContent = uiText('Create social visual');
+}
 el.generatePostingVisualButton.addEventListener("click", async () => {
   const node = getNode(state.selectedPrimary);
   if (!node || node.type !== "Social Media Posting") return;
