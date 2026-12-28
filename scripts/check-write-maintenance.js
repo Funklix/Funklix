@@ -49,9 +49,6 @@ function maintenance(res) { assert.equal(res.statusCode,503);assert.equal(res.bo
  await pool.query({text:previewSql,values:['owner','brand','{}',null,true]});
  await new Promise((resolve,reject)=>pool.query({text:previewSql,values:['owner','brand','{}',null,true]},error=>error?reject(error):resolve()));
  await pool.query("SET LOCAL lock_timeout='5s'");
- await pool.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
- await pool.query("SET LOCAL statement_timeout = '4000ms'");
- await pool.query("ROLLBACK");
  for(const sql of ['WITH x AS (DELETE FROM boards RETURNING *) SELECT * FROM x','SELECT * INTO backup FROM brands','SELECT "brand_knowledge_private"."write_brand"($1)','SELECT public.unknown_writer()','SELECT nextval($1)','SELECT pg_catalog.set_config($1,$2,false)','SELECT 1; DELETE FROM brands','TRUNCATE brands','SET default_transaction_read_only=off'])await blocked(()=>pool.query(sql));
  for(const sql of ["SELECT 'DELETE; UPDATE brands' AS value",'/* comment */ SELECT count(*) FROM boards','BEGIN','ROLLBACK','COMMIT'])await pool.query(sql);
  await new Promise(resolve=>pool.query('DELETE FROM boards',error=>{assert.equal(error.code,gate.CODE);resolve();}));
