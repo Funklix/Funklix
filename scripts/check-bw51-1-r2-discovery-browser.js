@@ -101,6 +101,8 @@ async function run(browser) {
 
     await status.getByText('Colors and fonts found. Review the suggestions below.').waitFor();
     assert.deepEqual(brand.brand_core, before);
+    await key(page, 'candidates-colors').press('Enter');
+    await key(page, 'candidates-fonts').press('Enter');
     await shot(colors.locator('.brand-kit-candidates'), '02-fixture-color-discovery');
     const typography = panel(page, 'typography');
     await typography.getByText('Recognized font · check availability and license').waitFor();
@@ -116,6 +118,8 @@ async function run(browser) {
     mode = 'limited';
     await key(page, 'refresh-website').click();
     await status.getByText('Colors and fonts found. Some website styles could not be reviewed.').waitFor();
+    await key(page, 'candidates-colors').press('Enter');
+    await key(page, 'candidates-fonts').press('Enter');
     await swatchCandidate.waitFor();
     assert.deepEqual(brand.brand_core, before);
     await page.setViewportSize({ width: 820, height: 1100 });
@@ -147,6 +151,7 @@ async function run(browser) {
     mode = 'partial';
     await key(page, 'refresh-website').click();
     await status.getByText('Colors found. No website fonts could be identified.').waitFor();
+    await key(page, 'candidates-colors').press('Enter');
     await colors.getByText('#345ED6', { exact: false }).first().waitFor();
     assert.deepEqual(r.db.brands[0], saved);
     assert.equal(await typography.locator('.brand-kit-candidates').count(), 0);

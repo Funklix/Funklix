@@ -110,7 +110,7 @@ async function run(browser) {
     await key(page, 'color-label-0').fill('Studio Blue');
 
     await key(page, 'refresh-website').click();
-    await panel(page, 'colors').getByRole('heading', { name: 'Review website candidates' }).waitFor();
+    await key(page, 'candidates-colors').press('Enter');
     await shot(page, '02-website-color-candidates', panel(page, 'colors').locator('.brand-kit-candidates'));
     const candidate = value => panel(page, 'colors').locator('.brand-kit-candidate').filter({ hasText: value });
     await candidate('#FFD166').getByRole('button', { name: 'Edit and add' }).click();
@@ -134,6 +134,7 @@ async function run(browser) {
     await panel(page, 'typography').getByText('Browse font library', { exact: true }).click();
     await shot(page, '05-type-library', panel(page, 'typography').locator('[data-disclosure="brand-kit-font-library"]'));
     await key(page, 'refresh-website').click();
+    await key(page, 'candidates-fonts').press('Enter');
     await panel(page, 'typography').getByText('Website font unavailable').waitFor();
     await panel(page, 'typography').locator('.brand-kit-candidate').filter({ hasText: 'Lora' })
       .getByRole('button', { name: 'Accept', exact: true }).click();

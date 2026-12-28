@@ -56,12 +56,18 @@
   function discoveryColor(item) {
     return !!(item && hex(item.hex) === item.hex && typeof item.hex === 'string'
       && COLOR_ROLES.includes(item.role) && item.source && source(item.source)
+      && (item.usage === undefined || ['root', 'page', 'cta'].includes(item.usage))
+      && (item.clipped === undefined || typeof item.clipped === 'boolean')
       && (item.hexWithAlpha === undefined || /^#[\dA-F]{8}$/.test(item.hexWithAlpha)
         && item.hexWithAlpha.startsWith(item.hex)));
   }
   function discoveryFont(item) {
     return !!(item && text(item.family, 80) && item.family.trim() && FONT_ROLES.includes(item.role)
       && ['supported', 'recognized', 'unavailable', 'system'].includes(item.status)
+      && (item.usage === undefined || ['page', 'heading'].includes(item.usage))
+      && (item.weight === undefined || Number.isInteger(item.weight) && item.weight >= 1 && item.weight <= 1000)
+      && (item.fallback === undefined || typeof item.fallback === 'string'
+        && (['serif', 'sans-serif', 'monospace'].includes(item.fallback) || !!fontMatch(item.fallback)))
       && (item.status === 'supported') === !!fontMatch(item.family) && item.source && source(item.source));
   }
   function valid(value) {

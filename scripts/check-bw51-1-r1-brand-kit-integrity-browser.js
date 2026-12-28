@@ -82,6 +82,7 @@ async function run(browser, initialKit) {
       assert.deepEqual((await draft()).fonts, initialFonts);
       await capture(section(page, 'typography'), '01-saved-typography');
       await key(page, 'refresh-website').click();
+      await key(page, 'candidates-colors').press('Enter');
       const candidate = page.locator('.brand-kit-candidate').filter({ hasText: color.hex });
       await candidate.waitFor();
       await page.getByText('New suggestions found', { exact: true }).waitFor();
@@ -132,6 +133,7 @@ async function run(browser, initialKit) {
       await changeSection('palette', async () => {
         discovery = { version: 1, colors: [{ ...color, hex: '#90CAF9' }], sourceUrl: source.url };
         await key(page, 'refresh-website').click();
+        await key(page, 'candidates-colors').press('Enter');
         const replacement = section(page, 'colors').locator('.brand-kit-candidate');
         await replacement.getByText('Replace a color', { exact: true }).click();
         await replacement.getByLabel('Color to replace').selectOption('1');
@@ -144,6 +146,7 @@ async function run(browser, initialKit) {
       await changeSection('fonts', async () => {
         discovery = { version: 1, fonts: [{ family: 'Outfit', role: 'heading', status: 'supported', source }] };
         await key(page, 'refresh-website').click();
+        await key(page, 'candidates-fonts').press('Enter');
         const candidate = section(page, 'typography').locator('.brand-kit-candidate');
         await candidate.waitFor();
         assert.equal(await candidate.getByRole('button', { name: 'Accept', exact: true }).count(), 0);
@@ -198,6 +201,7 @@ async function run(browser, initialKit) {
     } else {
       const original = await read();
       await key(page, 'refresh-website').click();
+      await key(page, 'candidates-colors').press('Enter');
       await page.locator('.brand-kit-candidate').getByRole('button', { name: 'Add color', exact: true }).click();
       const fonts = [{ id: 'lora', role: 'heading', weight: 600, source: null }, { id: 'inter', role: 'body', weight: 400, source: null }];
       const input = writes.command(original, { name: original.name,
@@ -240,6 +244,7 @@ async function onboarding(browser) {
     assert.equal(scans, 0);
     await action.click();
     await page.getByText('New suggestions found', { exact: true }).waitFor();
+    await key(page, 'candidates-colors').press('Enter');
     await page.locator('.brand-kit-candidate').getByText(color.hex + ' · Accent').waitFor();
     assert.equal(scans, 1);
     assert.deepEqual((await r.request('GET', endpoint)).body, before);

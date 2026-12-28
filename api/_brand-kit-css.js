@@ -32,7 +32,9 @@ function colorValue(value) {
   const alpha = parseInt(channel(parsed.alpha ?? 1), 16);
   if (!alpha) return null;
   const hex = '#' + [parsed.r, parsed.g, parsed.b].map(channel).join('');
-  return { hex, ...(alpha < 255 ? { hexWithAlpha: hex + channel(parsed.alpha) } : {}) };
+  const clipped = [parsed.r, parsed.g, parsed.b].some(value => value < -0.00001 || value > 1.00001);
+  return { hex, ...(alpha < 255 ? { hexWithAlpha: hex + channel(parsed.alpha) } : {}),
+    ...(clipped ? { clipped: true } : {}) };
 }
 
 function resolveValue(value, definitions, seen = new Set()) {
@@ -64,6 +66,26 @@ function resolveValue(value, definitions, seen = new Set()) {
     return output;
   };
   return expand(tokens)?.trim() ?? null;
+}
+
+function fallbackFamily(value) {
+  const tokens = values(value).nodes;
+  const comma = tokens.findIndex(token => token.type === 'div' && token.value === ',');
+  if (comma < 0) return null;
+  let group = [], genericFallback = null;
+  for (const token of [...tokens.slice(comma + 1), { type: 'div', value: ',' }]) {
+    if (token.type !== 'div' || token.value !== ',') {
+      group.push(token);
+      continue;
+    }
+    const family = firstFamily(values.stringify(group));
+    group = [];
+    if (!family) continue;
+    if (kit.fontMatch(family)) return family;
+    const generic = family.toLowerCase();
+    if (['sans-serif', 'serif', 'monospace'].includes(generic)) genericFallback ||= generic;
+  }
+  return genericFallback;
 }
 
 function firstFamily(value) {
@@ -163,8 +185,8 @@ function add(map, key, item, score) {
 
 function colorRole(prop, selector) {
   if (/(?:^|-)accent(?:-|$)/.test(prop)) return ['accent', 11];
-  if (/(?:^|-)(?:primary|brand)(?:-|$)/.test(prop) && !/foreground|text/.test(prop)) return ['primary', 12];
   if (/(?:^|-)secondary(?:-|$)/.test(prop) && !/foreground|text/.test(prop)) return ['secondary', 10];
+  if (/(?:^|-)primary(?:-|$)/.test(prop) && !/foreground|text/.test(prop)) return ['primary', 12];
   const click = /\b(?:button|btn|cta)\b/i.test(selector);
   if (prop === 'background' || /(?:^|-)(?:bg|background)(?:-|$)/.test(prop)) {
     if (click) return /\bprimary\b/i.test(selector) ? ['primary', 10] : ['accent', 8];
@@ -172,18 +194,23 @@ function colorRole(prop, selector) {
   }
   if (prop === 'color' && /(?:^|[,\s])a(?:\b|:)/i.test(selector)) return ['accent', 6];
   if (prop === 'color' || /foreground|(?:^|-)text(?:-|$)/.test(prop)) return ['text', /\b(?:body|h[1-6]|nav|header)\b/i.test(selector) ? 5 : 2];
+  if (/(?:^|-)brand(?:-|$)/.test(prop)) return ['primary', 9];
   return ['additional', 2];
 }
 
 function parseCandidates(sources, theme = [], diagnostics) {
   const colors = new Map(), fonts = new Map();
   const collected = collect(sources);
+  const ruleWeights = new Map();
   const faces = new Set(collected.declarations
     .filter(({ prop, parent }) => prop.toLowerCase() === 'font-family' && parent.type === 'atrule')
     .map(({ value }) => firstFamily(value)?.toLowerCase()).filter(Boolean));
   for (const { value, url } of theme) {
     const color = colorValue(value.trim());
     if (color) add(colors, color.hexWithAlpha || color.hex, { ...color, role: 'additional', source: { url, evidence: 'theme-color' } }, 8);
+  }
+  for (const { prop, value, parent } of collected.declarations) {
+    if (prop.toLowerCase() === 'font-weight' && parent.type === 'rule') ruleWeights.set(parent, value.trim());
   }
   for (const { prop, value, parent, url, kind } of collected.declarations) {
     const selector = parent.selector || '';
@@ -206,15 +233,26 @@ function parseCandidates(sources, theme = [], diagnostics) {
         : known.test(family) || faces.has(family.toLowerCase()) ? 'recognized' : 'unavailable';
       const evidence = face ? '@font-face' : variable ? property.slice(0, 70) : 'font-family';
       const score = status === 'system' ? 1 : face || variable ? 3 : role === 'heading' || /\bbody\b/i.test(selector) ? 8 : 4;
-      add(fonts, family.toLowerCase() + ':' + role, { family, fontId: match?.id ?? null, status, role, source: { url, evidence } }, score);
+      const usage = face || variable ? null : role === 'heading' ? 'heading'
+        : /\b(?:html|body|main|p)\b/i.test(selector) ? 'page' : null;
+      const weightValue = !face && !variable ? ruleWeights.get(parent) : null;
+      const weight = weightValue?.toLowerCase() === 'normal' ? 400 : weightValue?.toLowerCase() === 'bold' ? 700
+        : /^\d{1,4}$/.test(weightValue) && +weightValue >= 1 && +weightValue <= 1000 ? +weightValue : null;
+      const fallback = fallbackFamily(resolved);
+      add(fonts, family.toLowerCase() + ':' + role, { family, fontId: match?.id ?? null, status, role,
+        source: { url, evidence }, ...(usage ? { usage } : {}), ...(weight ? { weight } : {}),
+        ...(fallback ? { fallback } : {}) }, score);
     } else {
       const color = colorValue(resolved);
       if (!color) continue;
       const [role, score] = colorRole(property, selector);
+      const usage = !variable && /\b(?:button|btn|cta)\b/i.test(selector) ? 'cta'
+        : !variable && /(?:^|,)\s*(?:body|html)(?:[\s,.:#\[]|$)/i.test(selector) ? 'root'
+          : !variable && /(?:^|,)\s*main(?:[\s,.:#\[]|$)/i.test(selector) ? 'page' : null;
       const variant = Number(variable && colorVariant.test(property)) * 3;
       const evidence = kind + ' · ' + property.slice(0, 65) + (color.hexWithAlpha ? ' · ' + color.hexWithAlpha : '');
       const neutral = ['#FFFFFF', '#000000'].includes(color.hex) ? 3 : 0;
-      add(colors, color.hexWithAlpha || color.hex, { ...color, role, source: { url, evidence } },
+      add(colors, color.hexWithAlpha || color.hex, { ...color, role, source: { url, evidence }, ...(usage ? { usage } : {}) },
         Math.max(1, score - neutral - variant - (color.hexWithAlpha ? 3 : 0)));
     }
   }
