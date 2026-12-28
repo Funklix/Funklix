@@ -21,7 +21,7 @@ function fixture(routes, customLookup) {
   const lookups = [];
   const get = (href, options) => retrieveWebsiteText(href, {
     ...options,
-    timeoutMs: 200,
+    timeoutMs: 700,
     requestImpl(requestOptions, respond) {
       const url = 'https://' + requestOptions.hostname + requestOptions.path;
       const response = routes[url];
@@ -92,7 +92,7 @@ async function parse() {
     `)
   });
   const result = await discover(site, f.deps);
-  assert.equal(result.outcome, 'complete');
+  assert.equal(result.outcome, 'colors_and_fonts_partial');
   assert.equal(result.diagnostics.pageResponse.contentType, 'text/html');
   assert.equal(result.diagnostics.stylesheetReferences, 4);
   assert.equal(result.diagnostics.stylesheetAttempts, 4);

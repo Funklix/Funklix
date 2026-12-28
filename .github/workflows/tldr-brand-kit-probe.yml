@@ -1,0 +1,26 @@
+name: TLDR Brand Kit public probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e1a9a1f46bcba5220602ac3c3cd30ac30a6c16e
+          path: probe-baseline
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-package-lock
+      - name: Reproduce against the R2 scanner limits
+        run: NODE_PATH="$PWD/node_modules" node scripts/probe-bw51-1-r3-discovery.js probe-baseline
+      - name: Run R3 against the public site
+        run: node scripts/probe-bw51-1-r3-discovery.js
