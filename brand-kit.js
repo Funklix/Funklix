@@ -970,6 +970,7 @@
             const next = { ...data() };
             for (const key of stale) next[key] = latest[key];
             for (const key of stale) delete state.kitRecommendation.base[key];
+            if (!Object.keys(state.kitRecommendation.base).length) state.kitRecommendation = null;
             change(next, true, 'refresh-website');
           }, 'restore-recommendation-conflict');
         }

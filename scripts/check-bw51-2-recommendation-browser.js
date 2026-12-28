@@ -132,6 +132,9 @@ async function run(browser) {
     assert.deepEqual(await draft(), original.brand_core[kit.KEY]);
     assert.equal(f.writes.length, 0);
 
+    await panel(page, 'references').getByText('Reference details', { exact: true }).press('Enter');
+    const manualReference = { ...reference, title: 'Manual reference draft' };
+    await key(page, 'reference-title-' + reference.id).fill(manualReference.title);
     await scan(page);
     await key(page, 'use-recommended-kit').press('Enter');
     const dialog = review(page);
@@ -142,7 +145,8 @@ async function run(browser) {
     assert.deepEqual(current(), original);
     assert.equal((await draft()).palette.length, 4);
     assert.equal((await draft()).fonts.length, 2);
-    assert.deepEqual((await draft()).references, [reference]);
+    assert.deepEqual((await draft()).references, [manualReference]);
+    assert.doesNotMatch(await dialog.innerText(), /Manual reference draft/);
     await shot(dialog, '07-fixture-protected-confirmation');
     await page.keyboard.press('Escape');
     await page.getByText('Review canceled. Your drafts are retained.').waitFor();
@@ -150,9 +154,11 @@ async function run(browser) {
     await shot(panel(page, 'preview'), '06-fixture-one-click-draft');
     await key(page, 'save-brand-kit').click();
     await dialog.locator('.fk-btn-primary').click();
-    await page.getByText('Confirmed Brand Kit', { exact: true }).waitFor();
+    await page.getByText('Colors and fonts saved. Your reference edits are still in the draft.').waitFor();
     const saved = current();
-    assert.deepEqual(saved.brand_core, { ...original.brand_core, [kit.KEY]: await draft() });
+    const afterSave = await draft();
+    assert.deepEqual(afterSave.references, [manualReference]);
+    assert.deepEqual(saved.brand_core, { ...original.brand_core, [kit.KEY]: { ...afterSave, references: [reference] } });
     assert.equal(saved.logo_revision, original.logo_revision);
     assert.equal(saved.logo_object_path, original.logo_object_path);
     assert.equal(saved.revision, original.revision + 1);

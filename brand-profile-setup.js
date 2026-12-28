@@ -1104,6 +1104,11 @@
         const kit = root.FunklixBrandKitContract;
         const core = clone(kitOnly ? state.brand.brand_core : state.core);
         if (kitOnly) core[kit.KEY] = clone(state.core[kit.KEY]);
+        const savedKit = kitOnly && state.kitRecommendation
+          && root.FunklixBrandKitRecommendation.coreKit(state.brand.brand_core);
+        const recommendationSave = savedKit && Object.keys(state.kitRecommendation.base)
+          .some(section => !writes.equal(core[kit.KEY][section], savedKit[section]));
+        if (recommendationSave) core[kit.KEY].references = clone(savedKit.references);
         if (!acceptance && state.kitRecommendation && root.FunklixBrandKitRecommendation.conflicts(state.kitRecommendation,
           state.brand, core[kit.KEY], writes.equal).length) {
           state.message = 'Recommendation needs a fresh review';
@@ -1151,10 +1156,17 @@
         }
         state.brand = brand;
         if (!kitOnly) brainDraft = null;
+        let referenceEditsRetained = false;
         if (kitOnly || acceptance && kit) {
           const fresh = editableCore(brand.brand_core);
-          if (kitOnly) state.core[kit.KEY] = fresh[kit.KEY];
-          else {
+          if (kitOnly) {
+            const references = state.core[kit.KEY].references;
+            state.core[kit.KEY] = fresh[kit.KEY];
+            if (recommendationSave && !writes.equal(references, fresh[kit.KEY].references)) {
+              state.core[kit.KEY].references = references;
+              referenceEditsRetained = true;
+            }
+          } else {
             const localKit = state.core[kit.KEY];
             state.core = fresh;
             if (localKit !== undefined) state.core[kit.KEY] = localKit;
@@ -1165,7 +1177,8 @@
         }
         baseline = stable({ name: brand.name.trim(), website: domain, core: editableCore(brand.brand_core) });
         state.dirty = contentDirty();
-        state.message = kitOnly ? 'Brand Kit saved' : state.dirty ? 'Brand Profile saved. Your newer edits are retained.' : 'Brand Profile saved';
+        state.message = referenceEditsRetained ? 'Colors and fonts saved. Your reference edits are still in the draft.'
+          : kitOnly ? 'Brand Kit saved' : state.dirty ? 'Brand Profile saved. Your newer edits are retained.' : 'Brand Profile saved';
         // Confirmation is authoritative. A later projection failure cannot undo it.
         try { await onSave(brand); state.reconciliationWarning = false; }
         catch { state.reconciliationWarning = true; state.message = 'Brand Profile saved. Refresh the view if the update is not visible everywhere yet.'; }
