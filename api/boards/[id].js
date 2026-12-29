@@ -174,23 +174,31 @@ module.exports = async function handler(req, res) {
         }
       }
 
+      let compareUpdatedAt = null;
       if (lastKnownUpdatedAt) {
         const dbUpdatedAt = new Date(board.updated_at).getTime();
         const knownUpdatedAt = new Date(lastKnownUpdatedAt).getTime();
-        if (!Number.isNaN(dbUpdatedAt) && !Number.isNaN(knownUpdatedAt) && dbUpdatedAt !== knownUpdatedAt) {
-          return res.status(409).json({ error: 'Board update conflict', id, updated_at: board.updated_at });
+        if (Number.isFinite(dbUpdatedAt) && Number.isFinite(knownUpdatedAt)) {
+          if (dbUpdatedAt !== knownUpdatedAt) return res.status(409).json({ error: 'Board update conflict', id, updated_at: board.updated_at });
+          compareUpdatedAt = new Date(knownUpdatedAt).toISOString();
         }
       }
 
       const updated = await pool.query(
         `UPDATE boards
-         SET name = COALESCE(NULLIF($2,''), name), canvas_json = $3::jsonb, brand_core_snapshot = $4::jsonb, updated_at = NOW()
-         WHERE id = $1
+         SET name = COALESCE(NULLIF($2,''), name), canvas_json = $3::jsonb, brand_core_snapshot = CASE
+           WHEN brand_id IS NOT NULL AND brand_core_source_revision IS NOT NULL AND brand_core_snapshot_copied_at IS NOT NULL THEN
+             (CASE WHEN jsonb_typeof($4::jsonb) = 'object' THEN $4::jsonb - 'visualBrandKit' ELSE '{}'::jsonb END)
+             || (CASE WHEN brand_core_snapshot ? 'visualBrandKit' THEN jsonb_build_object('visualBrandKit', brand_core_snapshot->'visualBrandKit') ELSE '{}'::jsonb END)
+           ELSE $4::jsonb END, updated_at = NOW()
+         WHERE id = $1 AND ($5::timestamptz IS NULL OR date_trunc('milliseconds', updated_at) = $5::timestamptz)
          RETURNING ${BOARD_COLUMNS}`,
-        [id, name, JSON.stringify(canvas_json), JSON.stringify(brand_core_snapshot || null)]
+        [id, name, JSON.stringify(canvas_json), JSON.stringify(brand_core_snapshot || null), compareUpdatedAt]
       );
 
-      if (updated.rowCount === 0) return res.status(404).json({ error: 'Board not found' });
+      if (updated.rowCount === 0) return compareUpdatedAt
+        ? res.status(409).json({ error: 'Board update conflict', id })
+        : res.status(404).json({ error: 'Board not found' });
       return res.status(200).json({
         ...serializeBoardItem(updated.rows[0]),
         access

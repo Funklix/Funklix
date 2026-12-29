@@ -6,7 +6,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const BOARD = '11111111-1111-4111-8111-111111111111', BRAND = '22222222-2222-4222-8222-222222222222';
 const OTHER = '33333333-3333-4333-8333-333333333333', IDENTITY = '44444444-4444-4444-8444-444444444444';
 const OWNER = 'owner@example.invalid', ACTOR = 'actor@example.invalid';
-async function fixture({ goals = false, signedSession = false } = {}) {
+async function fixture({ goals = false, signedSession = false, boardsReady = false } = {}) {
   const pg = new PGlite();
   await pg.exec(`CREATE ROLE anon; CREATE ROLE authenticated;
     CREATE TABLE app_identities(id uuid PRIMARY KEY, canonical_email text, status text, revision bigint);
@@ -40,11 +40,11 @@ async function fixture({ goals = false, signedSession = false } = {}) {
       if (!name.startsWith('.')) return local(name);
       const resolved = path.relative(ROOT, local.resolve(name));
       if (resolved === 'api/_auth-session.js' && !signedSession) return { getSessionUser: () => f.user };
-      if (resolved === 'api/_boards-storage.js' || resolved === 'api/_brands-storage.js') return { pool: db, ensureBrandsTable() { throw new Error('Runtime DDL forbidden'); } };
+      if (resolved === 'api/_boards-storage.js' || resolved === 'api/_brands-storage.js') return { pool: db, ensureBoardsTable() { if (!boardsReady) throw new Error('Runtime DDL forbidden'); }, ensureBrandsTable() { if (!boardsReady) throw new Error('Runtime DDL forbidden'); } };
       return load(resolved);
     };
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module, exports: module.exports, require: requireFixture,
-      Buffer, Date, console, AbortController, setTimeout, clearTimeout, process: { env: f.env },
+      Buffer, Date, URL, console, AbortSignal, AbortController, setTimeout, clearTimeout, process: { env: f.env },
       fetch: async (url, options) => {
         assertProviderRequest(url, options);
         if (f.active) throw new Error('Locks held during inference');
