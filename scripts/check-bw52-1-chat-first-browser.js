@@ -60,7 +60,7 @@ async function nativeZoom() {
   let context;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      ...launchOptions, viewport: null, args: [...launchOptions.args, '--window-size=1440,1100']
+      ...launchOptions, viewport: null, args: [...launchOptions.args, '--window-size=1440,1200']
     });
     const settings = await context.newPage();
     await settings.goto('chrome://settings/appearance');
@@ -76,7 +76,15 @@ async function nativeZoom() {
     assert.equal(geometry.viewport.dpr, 2);
     assert.equal(geometry.viewport.width * 2, geometry.viewport.outerWidth);
     await checkGeometry(page, geometry);
-    await page.screenshot({ path: output + '/12-native-200-percent.png' });
+    // Capture the compositor surface. A CSS-pixel screenshot clip at native
+    // browser zoom would crop the right and bottom of the physical viewport.
+    const cdp = await context.newCDPSession(page);
+    const screenshot = await cdp.send('Page.captureScreenshot', { captureBeyondViewport: false });
+    await cdp.detach();
+    const png = Buffer.from(screenshot.data, 'base64');
+    assert.equal(png.readUInt32BE(16), geometry.viewport.outerWidth, 'Capture spans the native viewport');
+    assert(png.readUInt32BE(20) >= Math.floor(geometry.viewport.visualHeight * 2) - 1);
+    fs.writeFileSync(output + '/12-native-200-percent.png', png);
     await fixture.close();
     return geometry;
   } finally {

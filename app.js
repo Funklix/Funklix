@@ -7633,21 +7633,19 @@ function renderAiBrain() {
           <button id="ai-brain-jump-latest" type="button" class="ai-brain-jump-latest" aria-controls="ai-brain-transcript" hidden>${escapeHtml(uiText("Jump to latest"))}</button>
         </div>
         <form id="ai-brain-form" class="ai-brain-composer">
+          <div class="ai-brain-focus">
+            <label for="ai-brain-mode" class="ai-brain-visually-hidden">${escapeHtml(uiText("Conversation focus"))}</label>
+            <select id="ai-brain-mode" aria-describedby="ai-brain-mode-description ai-brain-mode-guidance" ${state.aiBrain.status === "loading" ? "disabled" : ""}>
+              ${Object.entries(AI_BRAIN_MODES).map(([value, mode]) => `<option value="${value}" ${value === adviceMode ? "selected" : ""}>${escapeHtml(uiText(mode.title))}</option>`).join("")}
+            </select>
+            <small id="ai-brain-mode-description" class="ai-brain-visually-hidden">${escapeHtml(uiText(AI_BRAIN_MODES[adviceMode].description))}</small>
+            <small id="ai-brain-mode-guidance">${escapeHtml(uiText("For Canvas evidence about social calls to action, choose Review social posts. Other focuses offer conversational advice."))}</small>
+          </div>
           <label for="ai-brain-question" class="ai-brain-visually-hidden">${escapeHtml(uiText("Your strategic question"))}</label>
           <textarea id="ai-brain-question" rows="2" maxlength="2000" placeholder="${escapeHtml(uiText("Ask about your Brand or campaign…"))}" aria-describedby="ai-brain-keyboard-hint" required></textarea>
           <div class="ai-brain-suggestions" role="group" aria-label="${escapeHtml(uiText("Suggested questions"))}"></div>
-          <div class="ai-brain-composer-toolbar">
-            <div class="ai-brain-focus">
-              <label for="ai-brain-mode" class="ai-brain-visually-hidden">${escapeHtml(uiText("Conversation focus"))}</label>
-              <select id="ai-brain-mode" aria-describedby="ai-brain-mode-description ai-brain-mode-guidance" ${state.aiBrain.status === "loading" ? "disabled" : ""}>
-                ${Object.entries(AI_BRAIN_MODES).map(([value, mode]) => `<option value="${value}" ${value === adviceMode ? "selected" : ""}>${escapeHtml(uiText(mode.title))}</option>`).join("")}
-              </select>
-              <small id="ai-brain-mode-description" class="ai-brain-visually-hidden">${escapeHtml(uiText(AI_BRAIN_MODES[adviceMode].description))}</small>
-              <small id="ai-brain-mode-guidance">${escapeHtml(uiText("For Canvas evidence about social calls to action, choose Review social posts. Other focuses offer conversational advice."))}</small>
-            </div>
-            <small id="ai-brain-keyboard-hint">${escapeHtml(shortcutText)}</small>
-            <button type="submit" ${state.aiBrain.status === "loading" ? "disabled" : ""}>${escapeHtml(uiText(state.aiBrain.status === "loading" ? "Thinking…" : "Send"))}</button>
-          </div>
+          <small id="ai-brain-keyboard-hint">${escapeHtml(shortcutText)}</small>
+          <button type="submit" ${state.aiBrain.status === "loading" ? "disabled" : ""}>${escapeHtml(uiText(state.aiBrain.status === "loading" ? "Thinking…" : "Send"))}</button>
         </form>` : `
         <div class="ai-brain-unavailable">
           <h4>${escapeHtml(uiText("AI Brain advice is unavailable"))}</h4>
