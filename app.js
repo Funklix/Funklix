@@ -7611,7 +7611,7 @@ function renderAiBrain() {
         <details class="ai-brain-context-details" ${contextOpen ? "open" : ""}>
           <summary id="ai-brain-context-toggle" aria-controls="ai-brain-context">${escapeHtml(uiText("Advice context"))}</summary>
           <div id="ai-brain-context" class="ai-brain-context" role="region" tabindex="0" aria-label="${escapeHtml(uiText("Advice context"))}">
-            <span class="ai-brain-readonly">${escapeHtml(uiText("Read-only Brand and campaign advisor"))}</span>
+            <span class="ai-brain-readonly">${aiBrainProposalText("advisor")} · ${escapeHtml(uiText("Read-only"))}</span>
             <span>${escapeHtml(uiText("Brand"))}: ${escapeHtml(brandName)}</span>
             <span>${escapeHtml(uiText("Board"))}: ${escapeHtml(boardName)}</span>
             <span>${escapeHtml(uiFormat(state.nodes.length === 1 ? "{count} Canvas node" : "{count} Canvas nodes", { count: state.nodes.length }))}</span>

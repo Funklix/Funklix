@@ -1572,6 +1572,7 @@
     "Ctrl + Enter to send": "Strg + Eingabe zum Senden",
     "⌘ + Enter to send": "⌘ + Eingabe zum Senden",
     "Send": "Senden",
+    "Read-only": "Nur Lesezugriff",
     "Read-only Brand and campaign advisor": "Brand- und Kampagnenberatung mit Lesezugriff", "Advisor": "Beratung", "Advice context": "Beratungskontext", "Current Board": "Aktuelles Board", "Canvas nodes": "Canvas-Nodes", "Selected": "Ausgewählt", "Includes unsaved Canvas changes": "Enthält ungespeicherte Canvas-Änderungen", "Saved Canvas context": "Gespeicherter Canvas-Kontext", "Your strategic question": "Deine strategische Frage", "AI advice is qualitative. No changes will be made.": "Die KI-Beratung ist qualitativ. Es werden keine Änderungen vorgenommen.", "Thinking…": "Denkt nach…", "Ask AI Brain": "KI-Brain fragen", "AI Brain advice is unavailable": "KI-Brain-Beratung ist nicht verfügbar", "New advice is available only to authenticated editors.": "Neue Beratung ist nur für angemeldete Personen mit Bearbeitungsrechten verfügbar.",
     "Recent collaboration activity will appear here.": "Aktuelle gemeinsame Aktivitäten erscheinen hier.", "New": "Neu", "Jump to discussion": "Zur Diskussion springen", "Jump to node": "Zum Node springen", "Board activity": "Board-Aktivität", "new": "neu",
     "Draft": "Entwurf", "In Review": "In Prüfung", "Needs Changes": "Änderungen erforderlich", "Approved": "Freigegeben", "Published": "Veröffentlicht",
