@@ -52,10 +52,12 @@ Chromium renders the real application with fictional Boards and deterministic Ad
 | Dark Mode | [Dark Mode](bw52-1-visuals/11-dark-mode.png) |
 | Native Chromium 200% zoom | [200% zoom](bw52-1-visuals/12-native-200-percent.png) |
 
-[Measured viewport and transcript geometry](bw52-1-visuals/geometry.json) records the scrollport, workspace, header, composer and Send bounds. The browser check requires the transcript to occupy a majority of the conversation workspace at 1440 × 900, 1366 × 768, 768 × 1024, 375 × 812 and 320 × 740. It checks that Send stays visible and unobstructed, that the transcript ends above the composer, and that the page fits horizontally. Native zoom uses Chromium's own 200% setting and verifies the effective CSS viewport and device pixel ratio.
+[Measured viewport and transcript geometry](bw52-1-visuals/geometry.json) records the scrollport, workspace, header, composer and Send bounds. The transcript occupies 74% of the conversation workspace at 1440 × 900, 69% at 1366 × 768, 77% at 768 × 1024, 60% at 375 × 812 and 61% at 320 × 740. It checks that Send stays visible and unobstructed, that the transcript ends above the composer, and that the page fits horizontally. Native zoom uses Chromium's own 200% setting and verifies the effective CSS viewport and device pixel ratio.
 
 ## Validation and limits
 
-`npm run check:bw52.1` checks keyboard control labels and focus, reduced motion, draft selection, context disclosure persistence, provider failure, retry, follow-up, approved and missing Avatars, EN/DE, Light/Dark and viewer restrictions. The original Runtime Boot Safety workflow runs this check on both PostgreSQL 17.6 and 18.4 and uploads the complete browser evidence. Existing checks remain in the matrix.
+Local Chromium passed BW-52.1, the BW-37.1A advisor test and the BW-37.1A-R1 scroll lifecycle test. BW-52.1 verifies keyboard control labels and focus, reduced motion, draft selection, context disclosure persistence, provider failure, retry, follow-up, approved and missing Avatars, EN/DE, Light/Dark and viewer restrictions.
+
+Runtime Boot Safety runs the new browser check on both PostgreSQL 17.6 and 18.4 and uploads the complete browser evidence. The two jobs also run the existing regression checks. [Hosted results](https://github.com/Funklix/Funklix/pull/886/checks)
 
 The mobile keyboard case triggers the real visual-viewport handler with a simulated 520-pixel visual viewport. The screenshot captures the resulting application layout. Keyboard focus and accessible names are asserted in Chromium. Physical mobile keyboards and spoken screen-reader output require device testing. The focus selector screenshot shows the focused browser control, while the tests exercise the native selector.
