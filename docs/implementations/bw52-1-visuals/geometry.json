@@ -1,0 +1,354 @@
+{
+  "emptyDesktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "visualHeight": 900,
+      "outerWidth": 1440,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 108.546875,
+      "y": 72,
+      "width": 1296.90625,
+      "height": 812,
+      "bottom": 884
+    },
+    "transcript": {
+      "x": 108.546875,
+      "y": 127.984375,
+      "width": 1296.90625,
+      "height": 606.015625,
+      "bottom": 734
+    },
+    "header": {
+      "x": 108.546875,
+      "y": 72,
+      "width": 1296.90625,
+      "height": 47.984375,
+      "bottom": 119.984375
+    },
+    "composer": {
+      "x": 327,
+      "y": 742,
+      "width": 860,
+      "height": 142,
+      "bottom": 884
+    },
+    "send": {
+      "x": 1114.765625,
+      "y": 837,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 875
+    }
+  },
+  "1440x900": {
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "visualHeight": 900,
+      "outerWidth": 1440,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 108.546875,
+      "y": 72,
+      "width": 1296.90625,
+      "height": 812,
+      "bottom": 884
+    },
+    "transcript": {
+      "x": 108.546875,
+      "y": 127.984375,
+      "width": 1296.90625,
+      "height": 606.015625,
+      "bottom": 734
+    },
+    "header": {
+      "x": 108.546875,
+      "y": 72,
+      "width": 1296.90625,
+      "height": 47.984375,
+      "bottom": 119.984375
+    },
+    "composer": {
+      "x": 327,
+      "y": 742,
+      "width": 860,
+      "height": 142,
+      "bottom": 884
+    },
+    "send": {
+      "x": 1113.84716796875,
+      "y": 836.4299926757812,
+      "width": 63.0712890625,
+      "height": 39.1400146484375,
+      "bottom": 875.5700073242188
+    }
+  },
+  "1366x768": {
+    "viewport": {
+      "width": 1366,
+      "height": 768,
+      "visualHeight": 768,
+      "outerWidth": 1366,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 106.78125,
+      "y": 72,
+      "width": 1226.4375,
+      "height": 680,
+      "bottom": 752
+    },
+    "transcript": {
+      "x": 106.78125,
+      "y": 127.984375,
+      "width": 1226.4375,
+      "height": 474.015625,
+      "bottom": 602
+    },
+    "header": {
+      "x": 106.78125,
+      "y": 72,
+      "width": 1226.4375,
+      "height": 47.984375,
+      "bottom": 119.984375
+    },
+    "composer": {
+      "x": 290,
+      "y": 610,
+      "width": 860,
+      "height": 142,
+      "bottom": 752
+    },
+    "send": {
+      "x": 1077.765625,
+      "y": 705,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 743
+    }
+  },
+  "768x1024": {
+    "viewport": {
+      "width": 768,
+      "height": 1024,
+      "visualHeight": 1024,
+      "outerWidth": 768,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 92.421875,
+      "y": 70,
+      "width": 657.15625,
+      "height": 936,
+      "bottom": 1006
+    },
+    "transcript": {
+      "x": 92.421875,
+      "y": 125.984375,
+      "width": 657.15625,
+      "height": 730.015625,
+      "bottom": 856
+    },
+    "header": {
+      "x": 92.421875,
+      "y": 70,
+      "width": 657.15625,
+      "height": 47.984375,
+      "bottom": 117.984375
+    },
+    "composer": {
+      "x": 92.421875,
+      "y": 864,
+      "width": 657.15625,
+      "height": 142,
+      "bottom": 1006
+    },
+    "send": {
+      "x": 677.34375,
+      "y": 959,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 997
+    }
+  },
+  "375x812": {
+    "viewport": {
+      "width": 375,
+      "height": 812,
+      "visualHeight": 812,
+      "outerWidth": 500,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 10,
+      "y": 66,
+      "width": 355,
+      "height": 610,
+      "bottom": 676
+    },
+    "transcript": {
+      "x": 10,
+      "y": 121.984375,
+      "width": 355,
+      "height": 340.015625,
+      "bottom": 462
+    },
+    "header": {
+      "x": 10,
+      "y": 66,
+      "width": 355,
+      "height": 47.984375,
+      "bottom": 113.984375
+    },
+    "composer": {
+      "x": 10,
+      "y": 470,
+      "width": 355,
+      "height": 206,
+      "bottom": 676
+    },
+    "send": {
+      "x": 248.765625,
+      "y": 629,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 667
+    }
+  },
+  "320x740": {
+    "viewport": {
+      "width": 320,
+      "height": 740,
+      "visualHeight": 740,
+      "outerWidth": 500,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 10,
+      "y": 66,
+      "width": 300,
+      "height": 538,
+      "bottom": 604
+    },
+    "transcript": {
+      "x": 10,
+      "y": 121.984375,
+      "width": 300,
+      "height": 332.015625,
+      "bottom": 454
+    },
+    "header": {
+      "x": 10,
+      "y": 66,
+      "width": 300,
+      "height": 47.984375,
+      "bottom": 113.984375
+    },
+    "composer": {
+      "x": 10,
+      "y": 462,
+      "width": 300,
+      "height": 142,
+      "bottom": 604
+    },
+    "send": {
+      "x": 193.765625,
+      "y": 557,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 595
+    }
+  },
+  "mobileKeyboard": {
+    "viewport": {
+      "width": 375,
+      "height": 812,
+      "visualHeight": 520,
+      "outerWidth": 500,
+      "dpr": 1
+    },
+    "workspace": {
+      "x": 10,
+      "y": 64,
+      "width": 355,
+      "height": 320,
+      "bottom": 384
+    },
+    "transcript": {
+      "x": 10,
+      "y": 119,
+      "width": 355,
+      "height": 119,
+      "bottom": 238
+    },
+    "header": {
+      "x": 10,
+      "y": 64,
+      "width": 355,
+      "height": 47,
+      "bottom": 111
+    },
+    "composer": {
+      "x": 10,
+      "y": 246,
+      "width": 355,
+      "height": 138,
+      "bottom": 384
+    },
+    "send": {
+      "x": 248.765625,
+      "y": 341,
+      "width": 61.234375,
+      "height": 38,
+      "bottom": 379
+    }
+  },
+  "nativeZoom": {
+    "viewport": {
+      "width": 720,
+      "height": 506,
+      "visualHeight": 506.5,
+      "outerWidth": 1440,
+      "dpr": 2
+    },
+    "workspace": {
+      "x": 10,
+      "y": 64,
+      "width": 700,
+      "height": 306.5,
+      "bottom": 370.5
+    },
+    "transcript": {
+      "x": 10,
+      "y": 115,
+      "width": 700,
+      "height": 155.5,
+      "bottom": 270.5
+    },
+    "header": {
+      "x": 10,
+      "y": 64,
+      "width": 700,
+      "height": 43,
+      "bottom": 107
+    },
+    "composer": {
+      "x": 10,
+      "y": 278.5,
+      "width": 700,
+      "height": 92,
+      "bottom": 370.5
+    },
+    "send": {
+      "x": 593.4332275390625,
+      "y": 327.2937316894531,
+      "width": 61.899169921875,
+      "height": 38.41253662109375,
+      "bottom": 365.7062683105469
+    }
+  }
+}

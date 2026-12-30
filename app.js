@@ -7386,9 +7386,9 @@ function renderAiBrainTranscript(transcript) {
   transcript.textContent = "";
   if (!state.aiBrain.messages.length) {
     const empty = document.createElement("div"); empty.className = "ai-brain-empty";
-    const heading = document.createElement("h4"); heading.textContent = uiText("Ask your Brand advisor about this campaign.");
-    const copy = document.createElement("p"); copy.textContent = uiText("Choose Review social posts for improvement opportunities with supporting Canvas nodes, or ask a question using another focus.");
-    empty.append(createAiBrainAdvisorAvatar(), heading, copy); transcript.appendChild(empty); return;
+    const heading = document.createElement("h4"); heading.textContent = uiText("What shall we work on?");
+    const copy = document.createElement("p"); copy.textContent = uiText("Explore your brand, challenge an idea or review your campaign.");
+    empty.append(heading, copy); transcript.appendChild(empty); return;
   }
   state.aiBrain.messages.forEach((turn) => {
     const user = document.createElement("article"); user.className = "ai-brain-message is-user"; user.dataset.turnId = turn.id;
@@ -7406,7 +7406,7 @@ function renderAiBrainTranscript(transcript) {
     if (turn.status === "pending") { const loading = document.createElement("article"); loading.className = "ai-brain-message is-advisor is-loading"; loading.dataset.turnId = turn.id; loading.setAttribute("role", "status"); loading.append(createAiBrainAdvisorAvatar(turn.advisorIdentity), document.createTextNode(aiBrainTurnText(turn, "pending"))); transcript.appendChild(loading); }
     if (!turn.answer) return;
     const advisor = document.createElement("article"); advisor.className = "ai-brain-message is-advisor"; advisor.dataset.turnId = turn.id;
-    const advisorLabel = document.createElement("strong"); advisorLabel.className = "ai-brain-speaker"; advisorLabel.textContent = uiText("AI Brain");
+    const advisorLabel = document.createElement("strong"); advisorLabel.className = "ai-brain-speaker"; advisorLabel.textContent = uiText("Brand Advisor");
     const formatted = document.createElement("div"); formatted.className = "ai-brain-formatted-answer"; renderAiBrainFormattedAnswer(formatted, turn.answer);
     renderAiBrainNodeReferences(formatted, turn);
     advisor.append(createAiBrainAdvisorAvatar(turn.advisorIdentity), advisorLabel, formatted);
@@ -7583,7 +7583,7 @@ function renderAiBrain() {
   const openLearnings = sameIdentity ? Array.from(el.aiBrainSummary.querySelectorAll(".ai-brain-learning-context[open]"), (node) => node.closest("[data-turn-id]")?.dataset.turnId) : [];
   const focused = document.activeElement;
   const evidenceFocus = sameIdentity && el.aiBrainSummary.contains(focused) ? focused?.dataset?.aiBrainEvidenceFocus : null;
-  const composerFocus = sameIdentity && focused?.id && ["ai-brain-question", "ai-brain-mode", "ai-brain-transcript", "ai-brain-jump-latest", "ai-brain-context"].includes(focused.id) && el.aiBrainSummary.contains(focused)
+  const composerFocus = sameIdentity && focused?.id && ["ai-brain-question", "ai-brain-mode", "ai-brain-transcript", "ai-brain-jump-latest", "ai-brain-context", "ai-brain-context-toggle"].includes(focused.id) && el.aiBrainSummary.contains(focused)
     ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd, direction: focused.selectionDirection } : null;
   const previousComposer = sameIdentity ? el.aiBrainSummary.querySelector("#ai-brain-question") : null;
   const composerSelection = previousComposer ? [previousComposer.selectionStart, previousComposer.selectionEnd, previousComposer.selectionDirection] : null;
@@ -7595,12 +7595,76 @@ function renderAiBrain() {
   const adviceMode = AI_BRAIN_MODES[state.aiBrain.adviceMode] ? state.aiBrain.adviceMode : "general";
   const selected = state.selectedPrimary ? getNode(state.selectedPrimary) : null; const unsaved = !!state.isDirty;
   el.aiBrainSummary.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
-  el.aiBrainSummary.innerHTML = `<section class="ai-brain-wrap ai-brain-conversation"><header class="ai-brain-header"><div><h3>${escapeHtml(uiText("AI Brain"))}</h3><p>${escapeHtml(uiText("Read-only Brand and campaign advisor"))}</p></div><span class="ai-brain-readonly">${aiBrainProposalText("advisor")}</span></header><div id="ai-brain-context" class="ai-brain-context" role="region" tabindex="0" aria-label="${escapeHtml(uiText("Advice context"))}"><span>${escapeHtml(uiText("Board"))}: ${escapeHtml(state.currentBoardName || uiText("Current Board"))}</span><span>${escapeHtml(uiFormat(state.nodes.length === 1 ? "{count} Canvas node" : "{count} Canvas nodes", { count: state.nodes.length }))}</span>${selected ? `<span>${escapeHtml(uiText("Selected"))}: ${escapeHtml(selected.title || selected.type || uiText("Node"))}</span>` : ""}<span class="${unsaved ? "is-unsaved" : ""}">${escapeHtml(uiText(unsaved ? "Includes unsaved Canvas changes" : "Saved Canvas context"))}</span></div>${canAsk ? `<div class="ai-brain-thread"><div id="ai-brain-transcript" class="ai-brain-transcript" role="region" tabindex="0" aria-label="${escapeHtml(uiText("AI Brain conversation"))}" aria-live="polite" aria-busy="${state.aiBrain.status === "loading"}"></div><button id="ai-brain-jump-latest" type="button" class="ai-brain-jump-latest" aria-controls="ai-brain-transcript" hidden>${escapeHtml(uiText("Jump to latest"))}</button></div><form id="ai-brain-form" class="ai-brain-composer"><label for="ai-brain-question">${escapeHtml(uiText("Your strategic question"))}</label><div class="ai-brain-focus"><label for="ai-brain-mode">${escapeHtml(uiText("Conversation focus"))}</label><select id="ai-brain-mode" aria-describedby="ai-brain-mode-description ai-brain-mode-guidance" ${state.aiBrain.status === "loading" ? "disabled" : ""}>${Object.entries(AI_BRAIN_MODES).map(([value, mode]) => `<option value="${value}" ${value === adviceMode ? "selected" : ""}>${escapeHtml(uiText(mode.title))}</option>`).join("")}</select><small id="ai-brain-mode-description">${escapeHtml(uiText(AI_BRAIN_MODES[adviceMode].description))}</small><small id="ai-brain-mode-guidance">${escapeHtml(uiText("For Canvas evidence about social calls to action, choose Review social posts. Other focuses offer conversational advice."))}</small></div>${!state.nodes.length ? `<p class="ai-brain-empty-canvas">${escapeHtml(uiText("This Canvas is empty. Advice can use the available Brand context; campaign-specific conclusions are limited."))}</p>` : ""}${state.aiBrain.referenceHistoryReset ? `<p class="ai-brain-reference-reset" role="status">${escapeHtml(uiText("Canvas nodes changed. Start a new conversation so earlier node numbers cannot point to different nodes."))}</p>` : ""}<textarea id="ai-brain-question" maxlength="2000" placeholder="${escapeHtml(uiText("Ask about your Brand or campaign…"))}" required></textarea><div class="ai-brain-suggestions" role="group" aria-label="${escapeHtml(uiText("Suggested questions"))}"></div><div><small>${escapeHtml(uiText("AI advice is qualitative. No changes will be made."))}</small><button type="submit" ${state.aiBrain.status === "loading" ? "disabled" : ""}>${escapeHtml(uiText(state.aiBrain.status === "loading" ? "Thinking…" : "Ask AI Brain"))}</button></div></form>` : `<div class="ai-brain-unavailable"><h4>${escapeHtml(uiText("AI Brain advice is unavailable"))}</h4><p>${escapeHtml(uiText(!state.currentBoardId ? "Open a saved Board with edit access to use AI Brain." : "New advice is available only to authenticated editors."))}</p></div>`}</section>`;
+  const contextOpen = sameIdentity && el.aiBrainSummary.querySelector(".ai-brain-context-details")?.open;
+  const currentBrandName = resolveBrandWorkspaceDisplayName();
+  const brandName = currentBrandName === "Current board Brand" ? uiText(currentBrandName) : currentBrandName;
+  const boardName = state.currentBoardName || uiText("Current Board");
+  const contextLabel = state.currentBoardId ? `${brandName} · ${boardName}` : brandName;
+  const shortcutText = uiText(/Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "⌘ + Enter to send" : "Ctrl + Enter to send");
+  el.aiBrainSummary.innerHTML = `
+    <section class="ai-brain-wrap ai-brain-conversation">
+      <header class="ai-brain-header">
+        <div>
+          <h3>${escapeHtml(uiText("Brand Advisor"))}</h3>
+          <p title="${escapeHtml(contextLabel)}">${escapeHtml(contextLabel)}</p>
+        </div>
+        <details class="ai-brain-context-details" ${contextOpen ? "open" : ""}>
+          <summary id="ai-brain-context-toggle" aria-controls="ai-brain-context">${escapeHtml(uiText("Advice context"))}</summary>
+          <div id="ai-brain-context" class="ai-brain-context" role="region" tabindex="0" aria-label="${escapeHtml(uiText("Advice context"))}">
+            <span class="ai-brain-readonly">${escapeHtml(uiText("Read-only Brand and campaign advisor"))}</span>
+            <span>${escapeHtml(uiText("Brand"))}: ${escapeHtml(brandName)}</span>
+            <span>${escapeHtml(uiText("Board"))}: ${escapeHtml(boardName)}</span>
+            <span>${escapeHtml(uiFormat(state.nodes.length === 1 ? "{count} Canvas node" : "{count} Canvas nodes", { count: state.nodes.length }))}</span>
+            ${selected ? `<span>${escapeHtml(uiText("Selected"))}: ${escapeHtml(selected.title || selected.type || uiText("Node"))}</span>` : ""}
+            <span class="${unsaved ? "is-unsaved" : ""}">${escapeHtml(uiText(unsaved ? "Includes unsaved Canvas changes" : "Saved Canvas context"))}</span>
+            ${canAsk ? `<span>${escapeHtml(uiText("Advice can use the Board’s Brand snapshot, Brand Profile information you can access, and approved Learnings when available."))}</span>` : ""}
+          </div>
+        </details>
+        ${canAsk && (unsaved || !state.nodes.length || state.aiBrain.referenceHistoryReset) ? `
+          <div class="ai-brain-warnings" role="status">
+            ${unsaved ? `<p>${escapeHtml(uiText("Includes unsaved Canvas changes"))}</p>` : ""}
+            ${!state.nodes.length ? `<p class="ai-brain-empty-canvas">${escapeHtml(uiText("Empty Canvas. Campaign advice is limited."))}</p>` : ""}
+            ${state.aiBrain.referenceHistoryReset ? `<p class="ai-brain-reference-reset">${escapeHtml(uiText("Canvas nodes changed. Start a new conversation so earlier node numbers cannot point to different nodes."))}</p>` : ""}
+          </div>` : ""}
+      </header>
+      ${canAsk ? `
+        <div class="ai-brain-thread">
+          <div id="ai-brain-transcript" class="ai-brain-transcript" role="region" tabindex="0" aria-label="${escapeHtml(uiText("AI Brain conversation"))}" aria-live="polite" aria-busy="${state.aiBrain.status === "loading"}"></div>
+          <button id="ai-brain-jump-latest" type="button" class="ai-brain-jump-latest" aria-controls="ai-brain-transcript" hidden>${escapeHtml(uiText("Jump to latest"))}</button>
+        </div>
+        <form id="ai-brain-form" class="ai-brain-composer">
+          <label for="ai-brain-question" class="ai-brain-visually-hidden">${escapeHtml(uiText("Your strategic question"))}</label>
+          <textarea id="ai-brain-question" rows="2" maxlength="2000" placeholder="${escapeHtml(uiText("Ask about your Brand or campaign…"))}" aria-describedby="ai-brain-keyboard-hint" required></textarea>
+          <div class="ai-brain-suggestions" role="group" aria-label="${escapeHtml(uiText("Suggested questions"))}"></div>
+          <div class="ai-brain-composer-toolbar">
+            <div class="ai-brain-focus">
+              <label for="ai-brain-mode" class="ai-brain-visually-hidden">${escapeHtml(uiText("Conversation focus"))}</label>
+              <select id="ai-brain-mode" aria-describedby="ai-brain-mode-description ai-brain-mode-guidance" ${state.aiBrain.status === "loading" ? "disabled" : ""}>
+                ${Object.entries(AI_BRAIN_MODES).map(([value, mode]) => `<option value="${value}" ${value === adviceMode ? "selected" : ""}>${escapeHtml(uiText(mode.title))}</option>`).join("")}
+              </select>
+              <small id="ai-brain-mode-description" class="ai-brain-visually-hidden">${escapeHtml(uiText(AI_BRAIN_MODES[adviceMode].description))}</small>
+              <small id="ai-brain-mode-guidance">${escapeHtml(uiText("For Canvas evidence about social calls to action, choose Review social posts. Other focuses offer conversational advice."))}</small>
+            </div>
+            <small id="ai-brain-keyboard-hint">${escapeHtml(shortcutText)}</small>
+            <button type="submit" ${state.aiBrain.status === "loading" ? "disabled" : ""}>${escapeHtml(uiText(state.aiBrain.status === "loading" ? "Thinking…" : "Send"))}</button>
+          </div>
+        </form>` : `
+        <div class="ai-brain-unavailable">
+          <h4>${escapeHtml(uiText("AI Brain advice is unavailable"))}</h4>
+          <p>${escapeHtml(uiText(!state.currentBoardId ? "Open a saved Board with edit access to use AI Brain." : "New advice is available only to authenticated editors."))}</p>
+        </div>`}
+    </section>`;
   const headerTitle = el.aiBrainSummary.querySelector(".ai-brain-header > div"); if (headerTitle) headerTitle.prepend(createAiBrainAdvisorAvatar());
   const transcript = el.aiBrainSummary.querySelector(".ai-brain-transcript"); if (transcript) renderAiBrainTranscript(transcript);
   el.aiBrainSummary.querySelectorAll(".ai-brain-learning-context").forEach((node) => { node.open = openLearnings.includes(node.closest("[data-turn-id]")?.dataset.turnId); });
   const composer = el.aiBrainSummary.querySelector("#ai-brain-question"); if (composer && preservedComposerValue) composer.value = preservedComposerValue;
   if (composer && composerSelection) composer.setSelectionRange(...composerSelection);
+  composer?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing || event.repeat) return;
+    if (state.aiBrain.status === "loading" || !composer.value.trim()) return;
+    event.preventDefault();
+    composer.form.requestSubmit();
+  });
   el.aiBrainSummary.querySelector("#ai-brain-mode")?.addEventListener("change", (event) => {
     if (state.aiBrain.status === "loading" || !Object.prototype.hasOwnProperty.call(AI_BRAIN_MODES, event.target.value)) return;
     state.aiBrain.adviceMode = event.target.value;
