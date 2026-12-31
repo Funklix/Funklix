@@ -42,7 +42,7 @@ const invoke = async (extra = {}) => {
   try {
     const result = await invoke();
     assert.strictEqual(result.status, 200);
-    assert.deepStrictEqual(providerInput.map((message) => message.role), ['system', 'system', 'user', 'assistant', 'system', 'user']);
+    assert.deepStrictEqual(providerInput.map((message) => message.role), ['system', 'user', 'user', 'assistant', 'system', 'user']);
     assert(providerInput[0].content.includes('primary source for conversational reference resolution'));
     assert(providerInput[0].content.includes('current Board and Canvas context to validate and enrich'));
     assert(providerInput[1].content.startsWith('Current authoritative Board, Brand, Canvas'));

@@ -6709,13 +6709,15 @@ function aiBrainCanvasProjection() {
 }
 function aiBrainConversationHistory(excludedTurnId = null) {
   const limits = { turns: 4, user: 2000, assistant: 12000, characters: 28000 };
-  const successful = state.aiBrain.messages.filter((turn) => turn.id !== excludedTurnId && turn.status === "success" && typeof turn.question === "string" && typeof turn.answer === "string");
+  const cutoff = state.aiBrain.messages.findIndex((turn) => turn.id === excludedTurnId);
+  const previous = cutoff === -1 ? state.aiBrain.messages : state.aiBrain.messages.slice(0, cutoff);
+  const successful = previous.filter((turn) => turn.status === "success" && typeof turn.question === "string" && typeof turn.answer === "string");
   const history = []; let characters = 0; let truncated = false;
   for (const turn of successful.slice().reverse()) {
-    if (turn.question.length > limits.user || turn.answer.length > limits.assistant) { if (!history.length) truncated = true; continue; }
+    if (turn.question.length > limits.user || turn.answer.length > limits.assistant) { truncated = !history.length; break; }
     const exchange = { user: turn.question, assistant: turn.answer };
     const size = exchange.user.length + exchange.assistant.length;
-    if (history.length >= limits.turns || characters + size > limits.characters) continue;
+    if (history.length >= limits.turns || characters + size > limits.characters) break;
     history.unshift(exchange); characters += size;
   }
   return { exchanges: history, truncated };
