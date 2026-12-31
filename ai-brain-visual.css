@@ -1,105 +1,350 @@
-/* BW-41: presentation only. Keep the transcript and compact-keyboard scroll owners. */
+/* The header and composer are grid siblings of the existing transcript scrollport. */
 #ai-brain-view {
   --brain-accent: var(--fk-color-text-link);
   --brain-soft: var(--fk-color-primary-subtle);
-  --brain-border: color-mix(in srgb, var(--fk-color-primary-action) 18%, var(--fk-color-border-default));
-  --brain-shadow: 0 6px 18px color-mix(in srgb, var(--fk-color-primary-action) 8%, transparent);
-  background: radial-gradient(ellipse at 30% 35%, color-mix(in srgb, var(--brain-soft) 65%, transparent), transparent 75%);
-  padding: 20px 28px 22px;
+  --brain-border: var(--fk-color-border-default);
+  --brain-reading-width: 860px;
+  padding: 12px clamp(12px, 2.4vw, 36px) 16px;
 }
-#ai-brain-view .ai-brain-conversation { gap: 18px; background: transparent; }
-#ai-brain-view .ai-brain-header { gap: 16px; }
-#ai-brain-view .ai-brain-header > div { min-width: 0; align-items: center; column-gap: 18px; }
-#ai-brain-view .ai-brain-header h3 { font-size: clamp(1.25rem, 2vw, 1.8rem); line-height: 1.2; letter-spacing: -.035em; color: var(--fk-color-text-primary); }
-#ai-brain-view .ai-brain-header p { margin-top: 4px; font-size: .9rem; color: var(--fk-color-text-secondary); overflow-wrap: anywhere; }
-#ai-brain-view .ai-brain-header .ai-brain-advisor-avatar { width: 58px; height: 58px; border-radius: 18px; }
-#ai-brain-view .ai-brain-readonly { flex-shrink: 0; padding: 8px 16px; background: var(--brain-soft); color: var(--brain-accent); font-size: .8rem; }
-#ai-brain-view .ai-brain-context { gap: 8px 0; align-items: center; }
-#ai-brain-view .ai-brain-context span { padding: 2px 18px; font-size: .8rem; color: var(--fk-color-text-secondary); }
-#ai-brain-view .ai-brain-context span:first-child { padding-inline-start: 0; }
-#ai-brain-view .ai-brain-context span + span { border-inline-start: 1px solid var(--brain-border); }
-#ai-brain-view .ai-brain-context span.is-unsaved { color: var(--fk-color-warning); }
-#ai-brain-view .ai-brain-transcript { border: 1px solid var(--brain-border); border-radius: 24px; background: var(--fk-color-surface-panel); padding: 22px 24px 56px; }
+#ai-brain-view .ai-brain-conversation,
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-conversation {
+  grid-template-rows: auto minmax(24px, 1fr) auto;
+  gap: 8px;
+  background: transparent;
+}
+#ai-brain-view .ai-brain-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding-block-end: 8px;
+  border-bottom: 1px solid var(--brain-border);
+  border-radius: 0;
+}
+#ai-brain-view .ai-brain-header > div:first-child {
+  min-width: 0;
+  align-items: center;
+  column-gap: 10px;
+}
+#ai-brain-view .ai-brain-header h3 {
+  color: var(--fk-color-text-primary);
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+#ai-brain-view .ai-brain-header p,
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-header p {
+  display: block;
+  margin: 0;
+  font-size: .79rem;
+  color: var(--fk-color-text-secondary);
+}
+#ai-brain-view .ai-brain-header > div:first-child p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ai-brain-view .ai-brain-header .ai-brain-advisor-avatar,
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-header > div .ai-brain-advisor-avatar {
+  grid-row: 1 / 3;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: var(--brain-accent);
+}
+
+.ai-brain-context-details {
+  position: relative;
+  z-index: 4;
+}
+.ai-brain-context-details > summary {
+  padding: 9px 10px;
+  border: 1px solid var(--brain-border);
+  border-radius: 9px;
+  background: var(--fk-color-surface-card);
+  color: var(--fk-color-text-primary);
+  font-size: .78rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.ai-brain-context-details > summary:hover {
+  background: var(--fk-color-surface-hover);
+}
+#ai-brain-view .ai-brain-context {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  width: min(320px, calc(100vw - 48px));
+  box-sizing: border-box;
+  display: grid;
+  gap: 5px;
+  max-height: none;
+  overflow: visible;
+  padding: 12px 14px;
+  border: 1px solid var(--brain-border);
+  border-radius: 12px;
+  background: var(--fk-color-surface-card);
+  box-shadow: var(--fk-shadow-card);
+}
+#ai-brain-view .ai-brain-context span {
+  font-size: .8rem;
+  line-height: 1.4;
+  color: var(--fk-color-text-secondary);
+}
+#ai-brain-view .ai-brain-context .ai-brain-readonly {
+  color: var(--brain-accent);
+  font-weight: 700;
+}
+#ai-brain-view .ai-brain-context .is-unsaved,
+#ai-brain-view .ai-brain-warnings p {
+  color: var(--fk-color-warning);
+}
+#ai-brain-view .ai-brain-warnings {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 3px 14px;
+}
+#ai-brain-view .ai-brain-warnings p {
+  font-size: .76rem;
+  overflow-wrap: anywhere;
+}
+#ai-brain-view .ai-brain-unavailable {
+  align-self: start;
+}
+
+#ai-brain-view .ai-brain-transcript {
+  padding: 20px max(16px, calc((100% - var(--brain-reading-width)) / 2)) 56px;
+  gap: 22px;
+  border-radius: 12px;
+  background: var(--fk-color-surface-panel);
+}
 #ai-brain-view .ai-brain-transcript:has(> .ai-brain-empty) {
-  display: grid; align-content: safe center; padding: 16px 24px;
-  background: radial-gradient(ellipse at 0% 100%, var(--brain-soft), transparent 56%), radial-gradient(ellipse at 100% 0%, var(--brain-soft), transparent 65%), var(--fk-color-surface-card);
-  box-shadow: var(--brain-shadow);
+  align-content: safe center;
+  padding-block: 16px;
 }
-#ai-brain-view .ai-brain-empty { position: relative; isolation: isolate; padding: 12px 32px; box-shadow: none; color: var(--fk-color-text-secondary); }
-#ai-brain-view .ai-brain-empty .ai-brain-advisor-avatar { width: 80px; height: 80px; margin-bottom: 12px; border-radius: 22px; }
-#ai-brain-view .ai-brain-empty h4 { margin: 0 0 10px; font-size: clamp(1.15rem, 2.3vw, 2rem); font-weight: 800; line-height: 1.2; letter-spacing: -.035em; color: var(--fk-color-text-primary); }
-#ai-brain-view .ai-brain-empty p { margin: 0 auto; max-width: 100ch; font-size: .9rem; line-height: 1.5; }
-/* CSS-only sparkles stay outside the accessibility tree and never cover controls. */
-#ai-brain-view .ai-brain-empty::before, #ai-brain-view .ai-brain-empty::after {
-  content: ""; position: absolute; z-index: -1; width: 28px; height: 28px; background: var(--brand-creative-energy); opacity: .65; pointer-events: none;
-  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+#ai-brain-view .ai-brain-empty {
+  padding: 8px 0;
+  color: var(--fk-color-text-secondary);
+  box-shadow: none;
 }
-#ai-brain-view .ai-brain-empty::before { left: 5%; top: 35%; }
-#ai-brain-view .ai-brain-empty::after { right: 5%; bottom: 18%; width: 22px; height: 22px; }
-#ai-brain-view .ai-brain-composer { padding: 16px 22px; gap: 10px; border-color: var(--brain-border); border-radius: 24px; box-shadow: var(--brain-shadow); }
-#ai-brain-view .ai-brain-composer label { font-size: .88rem; }
-#ai-brain-view .ai-brain-focus { grid-template-columns: auto minmax(160px, 240px) minmax(0, 1fr); gap: 10px 18px; }
-#ai-brain-view .ai-brain-focus select { padding: 8px 12px; border-radius: 12px; border-color: var(--brain-border); font-size: .88rem; }
-#ai-brain-view .ai-brain-focus small { padding-inline-start: 16px; border-inline-start: 1px solid var(--brain-border); font-size: .8rem; color: var(--fk-color-text-secondary); }
-#ai-brain-view .ai-brain-composer textarea { min-height: 76px; padding: 12px 16px; border-color: var(--brain-border); border-radius: 14px; }
-#ai-brain-view .ai-brain-composer > .ai-brain-suggestions { gap: 8px; }
-#ai-brain-view .ai-brain-composer .ai-brain-suggestion { padding: 7px 14px; border-color: transparent; background: var(--brain-soft); color: var(--brain-accent); font-size: .8rem; font-weight: 500; }
-#ai-brain-view .ai-brain-composer .ai-brain-suggestion:hover { border-color: var(--fk-color-focus-ring); background: var(--fk-color-surface-hover); }
-#ai-brain-view .ai-brain-composer > div:last-child small { font-size: .76rem; color: var(--fk-color-text-secondary); }
-#ai-brain-view .ai-brain-composer button[type="submit"] { padding: 11px 22px; border-radius: 14px; background: linear-gradient(115deg, var(--fk-color-primary-action), var(--fk-color-primary-active, #4527bd)); color: #fff; font-size: .9rem; cursor: pointer; }
-#ai-brain-view .ai-brain-composer button[type="submit"]:hover { background: var(--fk-color-primary-hover); }
-#ai-brain-view .ai-brain-composer button:disabled { opacity: .65; cursor: wait; }
-#ai-brain-view .ai-brain-message.is-user { background: var(--brain-soft); border-color: var(--brain-border); }
-#ai-brain-view .ai-brain-message.is-advisor { padding: 16px; border: 1px solid var(--brain-border); border-radius: 18px; background: var(--fk-color-surface-card); }
-#ai-brain-view .ai-brain-message .ai-brain-speaker { color: var(--brain-accent); }
-#ai-brain-view .ai-brain-message .ai-brain-formatted-answer { line-height: 1.65; }
-#ai-brain-view :is(button, textarea, select, [tabindex]):focus-visible { outline: 2px solid var(--fk-color-focus-ring); outline-offset: 3px; }
-@media (max-width: 1000px) {
-  #ai-brain-view { padding: 14px 16px 16px; }
-  #ai-brain-view .ai-brain-conversation { gap: 12px; }
-  #ai-brain-view .ai-brain-focus { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
-  #ai-brain-view .ai-brain-focus small { grid-column: 1 / -1; padding: 0; border: 0; }
+#ai-brain-view .ai-brain-empty h4 {
+  margin: 0 0 8px;
+  color: var(--fk-color-text-primary);
+  font-size: clamp(1.25rem, 2vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+#ai-brain-view .ai-brain-empty p {
+  max-width: 54ch;
+  margin: 0 auto;
+  font-size: .9rem;
+  line-height: 1.5;
+}
+#ai-brain-view .ai-brain-message.is-user {
+  max-width: min(94%, 66ch);
+  padding: 9px 14px;
+  border-color: var(--fk-color-primary-border);
+  background: var(--brain-soft);
+}
+#ai-brain-view .ai-brain-message.is-advisor {
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 12px;
+}
+#ai-brain-view .ai-brain-message.is-advisor > .ai-brain-advisor-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--brain-accent);
+}
+#ai-brain-view .ai-brain-speaker {
+  color: var(--brain-accent);
+}
+#ai-brain-view .ai-brain-formatted-answer {
+  max-width: 72ch;
+  line-height: 1.7;
+}
+
+#ai-brain-view .ai-brain-composer {
+  width: min(100%, var(--brain-reading-width));
+  justify-self: center;
+  grid-template-columns: minmax(0, 198px) minmax(0, 1fr) auto;
+  grid-template-areas:
+    "question question question"
+    "suggestions suggestions suggestions"
+    "mode hint send";
+  align-items: center;
+  box-sizing: border-box;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border-color: var(--brain-border);
+  border-radius: 14px;
+  box-shadow: var(--fk-shadow-card);
+}
+#ai-brain-view .ai-brain-composer textarea {
+  grid-area: question;
+  min-height: 44px;
+  max-height: max(44px, 18vh);
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  resize: none;
+  field-sizing: content;
+  font-size: 16px;
+  line-height: 1.45;
+}
+#ai-brain-view .ai-brain-composer > .ai-brain-suggestions {
+  grid-area: suggestions;
+  gap: 4px 6px;
+  padding: 3px 2px;
+}
+#ai-brain-view .ai-brain-composer .ai-brain-suggestion {
+  min-height: 28px;
+  padding: 4px 8px;
+  border-color: var(--brain-border);
+  border-radius: 7px;
+  background: var(--fk-color-surface-panel);
+}
+#ai-brain-view .ai-brain-composer .ai-brain-suggestion:hover {
+  border-color: var(--fk-color-focus-ring);
+  background: var(--fk-color-surface-hover);
+}
+#ai-brain-view .ai-brain-composer > .ai-brain-focus {
+  grid-area: mode;
+  display: block;
+  min-width: 0;
+}
+#ai-brain-view .ai-brain-focus select {
+  min-height: 44px;
+  padding: 5px 6px;
+  font-size: .8rem;
+}
+#ai-brain-view #ai-brain-keyboard-hint {
+  grid-area: hint;
+  justify-self: end;
+  color: var(--fk-color-text-secondary);
+}
+#ai-brain-view .ai-brain-composer button[type="submit"] {
+  grid-area: send;
+  max-width: none;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 9px;
+  background: var(--fk-color-primary-action);
+  color: #fff;
+  font-size: .85rem;
+  cursor: pointer;
+}
+#ai-brain-view .ai-brain-composer button[type="submit"]:hover {
+  background: var(--fk-color-primary-hover);
+}
+#ai-brain-view .ai-brain-composer button:disabled {
+  opacity: .7;
+  cursor: wait;
+}
+#ai-brain-view :is(button, summary, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--fk-color-focus-ring);
+  outline-offset: 2px;
+}
+#ai-brain-view .ai-brain-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @media (max-width: 767px) {
-  #ai-brain-view { padding: 10px 10px 72px; }
-  #ai-brain-view .ai-brain-conversation { gap: 8px; }
-  #ai-brain-view .ai-brain-header > div { column-gap: 10px; }
-  #ai-brain-view .ai-brain-header .ai-brain-advisor-avatar { width: 40px; height: 40px; border-radius: 13px; }
-  #ai-brain-view .ai-brain-header p { font-size: .72rem; }
-  #ai-brain-view .ai-brain-readonly { padding: 6px 9px; font-size: .7rem; }
-  #ai-brain-view .ai-brain-context span { padding-inline: 8px; font-size: .7rem; }
-  #ai-brain-view .ai-brain-transcript { padding: 12px 10px 48px; border-radius: 18px; }
-  #ai-brain-view .ai-brain-transcript:has(> .ai-brain-empty) { padding: 10px; }
-  #ai-brain-view .ai-brain-empty { padding: 6px 0; }
-  #ai-brain-view .ai-brain-empty .ai-brain-advisor-avatar { width: 40px; height: 40px; border-radius: 14px; margin-bottom: 6px; }
-  #ai-brain-view .ai-brain-empty h4 { font-size: 1.1rem; margin-bottom: 8px; }
-  #ai-brain-view .ai-brain-empty p { font-size: .75rem; line-height: 1.4; }
-  #ai-brain-view .ai-brain-empty::before, #ai-brain-view .ai-brain-empty::after { display: none; }
-  #ai-brain-view .ai-brain-composer { padding: 10px; gap: 7px; border-radius: 18px; }
-  #ai-brain-view .ai-brain-composer label { font-size: .78rem; }
-  #ai-brain-view .ai-brain-focus select { font-size: .8rem; }
-  #ai-brain-view .ai-brain-focus small { font-size: .72rem; }
-  #ai-brain-view .ai-brain-composer textarea { min-height: 62px; font-size: 16px; }
-  #ai-brain-view .ai-brain-composer .ai-brain-suggestion { padding: 6px 10px; font-size: .75rem; }
-  #ai-brain-view .ai-brain-composer > div:last-child small { font-size: .7rem; }
-  /* Leave the existing floating Workspace/Brand navigation clear of Ask. */
-  #ai-brain-view .ai-brain-composer > div:last-child { padding-inline-end: 44px; }
-  #ai-brain-view .ai-brain-composer button[type="submit"] { padding: 9px 12px; font-size: .8rem; }
-  #ai-brain-view .ai-brain-message.is-advisor { padding: 10px; }
+  #ai-brain-view {
+    padding: 8px 10px 72px;
+  }
+  #ai-brain-view .ai-brain-transcript {
+    padding-inline: 8px;
+    gap: 16px;
+  }
+  /* Reserve the existing floating Workspace/Brand control's inline space. */
+  #ai-brain-view .ai-brain-composer {
+    grid-template-columns: minmax(0, 198px) minmax(0, 1fr) auto 36px;
+    grid-template-areas:
+      "question question question question"
+      "suggestions suggestions suggestions suggestions"
+      "mode . send .";
+  }
+  #ai-brain-view #ai-brain-keyboard-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
-/* Preserve the existing compact behavior, including visualViewport keyboard fitting. */
+@media (361px <= width <= 767px) and (height > 640px) {
+  #ai-brain-view:not(.ai-brain-compact-viewport) .ai-brain-composer .ai-brain-suggestion {
+    flex: 1 1 0;
+  }
+}
+@media (max-width: 360px) {
+  #ai-brain-view .ai-brain-composer > .ai-brain-suggestions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  #ai-brain-view .ai-brain-composer .ai-brain-suggestion {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  #ai-brain-view .ai-brain-suggestion:focus-visible {
+    outline-offset: -2px;
+  }
+}
 @media (max-height: 640px) {
-  #ai-brain-view { padding-top: 6px; }
-  #ai-brain-view .ai-brain-conversation { gap: 6px; }
-  #ai-brain-view .ai-brain-header .ai-brain-advisor-avatar { width: 32px; height: 32px; border-radius: 10px; }
-  #ai-brain-view .ai-brain-header h3 { font-size: 1.1rem; }
-  #ai-brain-view .ai-brain-composer { padding: 6px 10px; gap: 4px; }
-  #ai-brain-view .ai-brain-composer textarea { min-height: 48px; }
-  #ai-brain-view .ai-brain-composer .ai-brain-suggestion { min-height: 28px; padding-block: 4px; }
+  #ai-brain-view .ai-brain-header {
+    padding-block-end: 4px;
+  }
+  #ai-brain-view .ai-brain-composer {
+    padding-block: 4px;
+  }
 }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-conversation { gap: 6px; }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-header .ai-brain-advisor-avatar { width: 32px; height: 32px; border-radius: 10px; }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-header h3 { font-size: 1.1rem; }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-composer { padding: 6px 10px; gap: 4px; }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-composer textarea { min-height: 48px; }
-#ai-brain-view.ai-brain-compact-viewport .ai-brain-composer .ai-brain-suggestion { min-height: 28px; padding-block: 4px; }
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-composer textarea {
+  max-height: 54px;
+}
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-composer {
+  padding-block: 4px;
+}
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-transcript {
+  padding-block: 8px 44px;
+}
+#ai-brain-view.ai-brain-compact-viewport .ai-brain-jump-latest {
+  bottom: 4px;
+  min-height: 36px;
+  padding-block: 4px;
+}
+@media (min-width: 600px) {
+  #ai-brain-view.ai-brain-compact-viewport .ai-brain-composer {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 198px) auto;
+    grid-template-areas:
+      "question question question"
+      "suggestions mode send";
+  }
+  #ai-brain-view.ai-brain-compact-viewport .ai-brain-composer textarea {
+    min-height: 40px;
+  }
+  #ai-brain-view.ai-brain-compact-viewport #ai-brain-keyboard-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (600px <= width <= 767px) {
+  #ai-brain-view.ai-brain-compact-viewport .ai-brain-composer {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 198px) auto 36px;
+    grid-template-areas:
+      "question question question question"
+      "suggestions mode send .";
+  }
+}
