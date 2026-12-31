@@ -25,7 +25,7 @@ async function main() {
       await p.reload(); await p.waitForFunction(() => state.workspaceCatalog.status === 'ready' && !state.isBoardLoading && !state.isBoardHydrating);
       await p.evaluate(locale => { clearAutosaveTimer(); stopPresenceLite(); stopBoardRefreshPolling(); state.uiLanguage = language.setUiLanguage(locale); setAppMode('canvas'); setActiveView('ai_brain'); }, locale);
     };
-    const ask = async () => { await p.locator('#ai-brain-question').fill(QUESTION); await p.locator('#ai-brain-form [type=submit]').click(); await p.waitForFunction(() => state.aiBrain.status !== 'loading'); };
+    const ask = async (question = QUESTION) => { await p.locator('#ai-brain-question').fill(question); await p.locator('#ai-brain-form [type=submit]').click(); await p.waitForFunction(() => state.aiBrain.status !== 'loading'); };
     for (const locale of ['en', 'de']) for (const theme of ['light', 'dark']) for (const width of [320, 375, 1440]) {
       await p.setViewportSize({ width, height: 812 }); await boot(locale);
       await p.evaluate(theme => { window.FunklixTheme.setPreference(theme); renderAiBrain(); }, theme);
@@ -64,8 +64,15 @@ async function main() {
     await boot('en'); await p.locator('#ai-brain-mode').selectOption('analyze_social_ctas');
     provider = { status: 'completed', output_text: '', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ answer: 'The available copy is insufficient for a supported finding.', findings: [] }) }] }] };
     await ask(); assert.equal(await p.evaluate(() => state.aiBrain.status), 'success', 'empty aggregate preserves valid assistant blocks in real browser');
-    await boot('en'); provider = { output_text: 'Ordinary advice remains conversational.' }; await ask();
-    assert.equal(await p.evaluate(() => state.aiBrain.messages.at(-1).adviceMode), 'general', 'even exact question does not silently switch contracts');
+    await boot('en');
+    const limited = 'I need the social captions to tell whether readers have a next step.';
+    provider = { output_text: JSON.stringify({ answer: limited, kind: 'limited', scope: 'asset', citations: [], counterexamples: [] }) };
+    await ask();
+    assert.equal(await p.evaluate(() => state.aiBrain.messages.at(-1).adviceMode), 'general', 'asking about CTAs does not select Social CTA focus');
+    assert.equal(await p.evaluate(() => state.aiBrain.messages.at(-1).answer), limited);
+    assert.equal(await p.locator('.ai-brain-evidence-card').count(), 0);
+    provider = { output_text: 'Ordinary advice remains conversational.' };
+    await ask('How can I invite more useful feedback from our team?');
     assert.equal(await p.evaluate(() => state.aiBrain.messages.at(-1).answer), provider.output_text);
     assert.deepEqual(f.errors, []); await p.close();
     console.log('PASS real Advice route failure feedback EN/DE; unchanged six modes and explicit routing; friendly entry in Light/Dark at 320/375/1440, keyboard access, no overflow or automatic inference/retry');

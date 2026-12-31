@@ -80,7 +80,7 @@ async function main() {
     assert.equal(r.body.findings.length, 0); assert.equal(r.body.evidenceContext.omittedFindings, 1, 'citation failure distinct from schema failure');
     const absence = finding(2); absence.title = 'This post has no CTA';
     r = await request({ output_text: JSON.stringify(review([absence])) }); assert.equal(r.body.findings.length, 0, 'caption counterevidence prevents absence finding');
-    r = await request({ output_text: 'Ordinary conversational advice' }, { advice_mode: 'general' });
+    r = await request({ output_text: 'Ordinary conversational advice' }, { advice_mode: 'general', question: 'How can I invite more useful feedback from our team?' });
     assert.equal(r.body.answer, 'Ordinary conversational advice'); assert(!r.body.findings);
     await f.reset(); f.env.AUTH_SECRET = 'fictional-disposable-r1-secret';
     await f.pg.query('UPDATE boards SET canvas_json=$1::jsonb,updated_at=$2', [JSON.stringify({ nodes, edges: [] }), REV]);
