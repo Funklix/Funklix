@@ -26,7 +26,7 @@ for (const [language, history, question, label] of [
   ['en', deHistory, 'Great, expand on the second idea.', 'English']
 ]) {
   const messages = providerMessages({ context: { workingCanvas: {} }, conversation: history, language, question });
-  assert.deepStrictEqual(messages.map((message) => message.role), ['system', 'system', 'user', 'assistant', 'system', 'user']);
+  assert.deepStrictEqual(messages.map((message) => message.role), ['system', 'user', 'user', 'assistant', 'system', 'user']);
   assert(messages[4].content.startsWith(`Response language for this turn: ${label}.`));
   assert.strictEqual(messages[5].content, question, 'the current question remains the final user message');
 }

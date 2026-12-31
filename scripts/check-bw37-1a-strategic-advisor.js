@@ -23,7 +23,7 @@ async function apiChecks() {
       assert.equal(result.body.context.advice_mode, advice_mode);
       assert.equal(f.calls.length, 1); assert.equal(f.calls[0].store, false);
       const input = f.calls[0].input;
-      assert.deepEqual(plain(input.map(m => m.role)), ['system', 'system', 'user', 'user', 'assistant', 'system', 'user']);
+      assert.deepEqual(plain(input.map(m => m.role)), ['system', 'user', 'user', 'user', 'assistant', 'system', 'user']);
       assert.deepEqual(plain(input.slice(3, 5)), [{ role: 'user', content: history[0].user }, { role: 'assistant', content: history[0].assistant }]);
       assert.equal(input.at(-1).content, question);
       assert(input.at(-2).content.startsWith('Response language for this turn: German.'));

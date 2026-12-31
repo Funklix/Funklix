@@ -136,7 +136,7 @@ async function apiChecks() {
       assert.deepEqual(plain(context.workingCanvas.nodes), nodes);
       assert.deepEqual(plain(context.evidence.selectedNeighborhood.incoming), ['social', 'landing']);
       assert(!JSON.stringify(call).includes('CROSS BRAND SECRET'));
-      assert.deepEqual(plain(input.map(m => m.role)), ['system', 'system', 'user', 'user', 'assistant', 'system', 'user']);
+      assert.deepEqual(plain(input.map(m => m.role)), ['system', 'user', 'user', 'user', 'assistant', 'system', 'user']);
       assert.deepEqual(plain(input.slice(3, 5)), [{ role: 'user', content: history[0].user }, { role: 'assistant', content: history[0].assistant }]);
       assert.equal(input.at(-1).content, 'Expand the second idea');
       for (const phrase of ['field path and short exact phrase', 'hypothesis/assumption', 'not a substitute', 'Module acceptance is not Learning approval', 'Never invent studies', 'No Landing Page does not imply', 'actual LF']) assert(input[0].content.includes(phrase), phrase);

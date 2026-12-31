@@ -620,6 +620,8 @@ jobs:
           name: bw42-browser-postgres-${{ matrix.postgres }}
           path: work/bw42/screenshots/
           retention-days: 7
+      - name: Check BW-52.2 approved personality and conversation contracts (mocked provider)
+        run: npm run check:bw52.2
       - name: Check BW-52.1 chat-first Brand Advisor and native zoom
         run: npm run check:bw52.1
       - name: Preserve BW-52.1 screenshots and transcript geometry
