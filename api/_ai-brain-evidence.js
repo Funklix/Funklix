@@ -5,13 +5,47 @@
 const MAX_NODES = 24;
 const MAX_CHARACTERS = 32000;
 const EXCERPT = 180;
-const COPY_FIELDS = ['goal', 'content', 'cta', 'social.caption', 'social.preview', 'social.cta',
+const INDEX_FIELDS = ['goal', 'content', 'cta', 'social.caption', 'social.preview', 'social.cta',
   'landingPage.headerClaim', 'landingPage.problem', 'landingPage.solution', 'landingPage.trust', 'landingPage.cta'];
-const at = (node, field) => field.split('.').reduce((value, key) => value?.[key], node);
+const COPY_FIELDS = ['title', 'status', ...INDEX_FIELDS];
+const fieldValue = (node, field) => field.split('.').reduce((value, key) => value?.[key], node);
 const present = value => typeof value === 'string' && value.trim().length > 0;
 function excerpt(value) {
   // No ellipsis inside a quotation: the prefix remains an exact source substring.
   return { quote: value.slice(0, EXCERPT), excerpted: value.length > EXCERPT };
+}
+const CTA_FIELDS = ['cta', 'social.cta', 'landingPage.cta'];
+const BODY_FIELDS = ['social.caption', 'social.preview', 'content', 'landingPage.headerClaim', 'landingPage.problem', 'landingPage.solution', 'landingPage.trust'];
+// Prefer explicit action leads over guessing that a substring is a CTA.
+const ACTION_LEAD = /(?:^|[.!?]\s+|\n)\s*(?:(?:please\s+)?(?:sign up|register|book|shop|download|subscribe|join|visit|click|reply|comment|share|swipe|read|try|watch|grab|save|send|tell us|show us|learn more|check out|see (?:how|the)|tap|follow)|(?:melde (?:dich|euch) an|jetzt (?:anmelden|buchen|testen|lesen|kaufen)|probier\w*|schreib\w* uns|lies|lad\w* [^.\n]{0,40} herunter|schau\w*|sag uns|teil\w*|buche|klick\w*|folge uns))\b[^.!?\n]{0,165}[.!?]?|\b(?:link in (?:the |our |my )?bio|link (?:steht )?in der bio)\b/iu;
+
+function ctaEvidence(node) {
+  return [...CTA_FIELDS.flatMap(field => {
+    const value = fieldValue(node, field);
+    return present(value) ? [{ field, kind: 'structured', quote: value.split(/\r?\n/u)[0].slice(0, EXCERPT) }] : [];
+  }), ...BODY_FIELDS.flatMap(field => {
+    const match = fieldValue(node, field)?.match(ACTION_LEAD);
+    return match ? [{ field, kind: 'possible_action', quote: match[0].replace(/^[.!?]\s+/u, '').trim().slice(0, EXCERPT) }] : [];
+  })];
+}
+
+function copyEvidence(nodes, evidence, data) {
+  const saved = new Map((data?.authorized.board.canvas_json.nodes || []).map(node => [node.id, node]));
+  return evidence.nodes.map(({ id }) => {
+    const node = nodes.find(node => node.id === id);
+    const persisted = saved.get(id);
+    const savedType = persisted?.type === 'Social Media Post' ? 'Social Media Posting' : persisted?.type;
+    const persistence = Object.fromEntries(COPY_FIELDS.filter(field => present(fieldValue(node, field))).map(field => {
+      const current = fieldValue(node, field);
+      const stored = savedType === node.type ? fieldValue(persisted, field) : undefined;
+      // Do not mistake a truncated browser prefix or a saved ID for saved copy.
+      const matches = stored === current || (field !== 'goal' && typeof stored === 'string' && stored.trim() === current);
+      const state = !data?.authorized ? 'unverified' : matches ? 'saved' : 'working';
+      return [field, state];
+    }));
+    const cta = ctaEvidence(node).slice(0, 5).map(item => ({ ...item, quote: item.quote.slice(0, 100) }));
+    return { nodeId: id, persistence, cta };
+  });
 }
 function prepareEvidence({ nodes, edges, selectedNode }) {
   const selectedId = selectedNode?.id || null;
@@ -35,7 +69,7 @@ function prepareEvidence({ nodes, edges, selectedNode }) {
   for (const node of ordered) {
     if (indexed.length >= MAX_NODES) break;
     const entry = { id: node.id, title: node.title || '', type: node.type,
-      fields: Object.fromEntries(COPY_FIELDS.filter(field => present(at(node, field))).map(field => [field, excerpt(at(node, field))])) };
+      fields: Object.fromEntries(INDEX_FIELDS.filter(field => present(fieldValue(node, field))).map(field => [field, excerpt(fieldValue(node, field))])) };
     // Bound the actual duplicated quotation/group serialization, including IDs,
     // titles, JSON escaping and grouping overhead, rather than a size estimate.
     if (JSON.stringify(indexView([...indexed, entry])).length > MAX_CHARACTERS) continue;
@@ -43,7 +77,7 @@ function prepareEvidence({ nodes, edges, selectedNode }) {
   }
   const distinct = field => new Set(nodes.map(node => node[field]).filter(present)).size;
   const landing = nodes.filter(node => node.type === 'Landing Page');
-  const explicitCta = nodes.filter(node => ['cta', 'social.cta', 'landingPage.cta'].some(field => present(at(node, field))));
+  const explicitCta = nodes.filter(node => CTA_FIELDS.some(field => present(fieldValue(node, field))));
   return {
     version: 'advice_evidence_v1',
     sources: {
@@ -72,4 +106,4 @@ function prepareEvidence({ nodes, edges, selectedNode }) {
     }
   };
 }
-module.exports = { prepareEvidence };
+module.exports = { prepareEvidence, copyEvidence, ctaEvidence, fieldValue, COPY_FIELDS };
